@@ -1,0 +1,420 @@
+# Charmd design
+
+## Purpose
+
+Charmd is intended to provide the persistent charm runtime path for **Juju
+4.1**, alongside the existing uniter in `juju/juju`. The existing uniter remains
+the **legacy path**. On the new path, a charm runs as a resident process from
+activation until removal, handling successive events without exiting after
+each event.
+
+Charmd aligns with `canonical/pebble`: a daemon, an overlord, shared persistent
+state, lifecycle managers, an ensure loop, and a task runner. Bounded operations
+use changes and tasks; ongoing charm-process supervision belongs to managers.
+
+The current implementation obtains, verifies, and unpacks SHA-256-addressed
+archives, then runs a local legacy hook adapter. It supports install,
+configuration, leadership, and startup hooks with durable recovery. Each hook
+still executes as a separate subprocess; this is not resident charm execution
+or the existing Juju uniter. Resident supervision and Juju agent/controller
+integration are not implemented yet.
+
+This document distinguishes the target architecture from current behaviour.
+[PLAN.md](PLAN.md) defines the implementation milestones and open decisions;
+[AGENTS.md](AGENTS.md) sets mandatory development rules. See
+[README.md](README.md) for current configuration and command examples.
+
+## Design principles
+
+- **Align with Pebble.** Follow its architectural boundaries and established
+  lifecycle, supervision, state, and API patterns. Record intentional differences
+  rather than introducing similarly named but unrelated machinery.
+- **Keep the legacy path.** The existing uniter continues to support legacy
+  execution. Each unit has exactly one runtime owner.
+- **Keep charms resident.** Event completion does not terminate the charm
+  process. Process restarts and upgrades do not by themselves remove the charm
+  instance.
+- **Identify artifacts by content.** An install request names the archive's
+  SHA-256 rather than a charm name, channel, or revision. Discovery metadata
+  describes that artifact; the downloaded bytes must match the requested hash.
+- **Record work before executing it.** Changes, tasks, dependencies, and task
+  data live in persistent state, so accepted work can survive a daemon restart.
+- **Make long-running operations inspectable.** Clients can inspect changes,
+  task status, logs, progress, and errors, or wait for completion.
+- **Keep discovery behind a narrow interface.** Charmd consumes a configured
+  discovery service or a local directory. Juju/Charmhub archive discovery
+  adapters stay outside the generic engine; controller integration is a separate
+  runtime concern.
+- **Share one execution model.** Managers use a single state object and task
+  runner, with lifecycle coordination supplied by the overlord.
+
+## Target architecture
+
+```text
+Juju controller
+      |
+Juju unit agent / runtime selection
+      |-- legacy: existing uniter
+      `-- new: Charmd integration
+                    |
+               Charmd daemon API
+                    |
+                 Overlord
+                   |-- shared State and checkpoint backend
+                   |-- StateEngine / Ensure loop
+                   |-- TaskRunner for bounded operations
+                   |-- charm lifecycle management
+                   |-- resident-process supervision
+                   `-- controller reconciliation and event delivery
+                                |
+                         Resident charm process
+```
+
+The manager responsibilities above are target boundaries, not implemented
+packages or fixed manager names. Their concrete split and the location of the
+Juju integration layer must be decided against Pebble and Juju reference
+implementations. No Juju 4.1 or Pebble reference revision has been selected yet;
+pinning them is the first milestone in `PLAN.md`.
+
+### Lifetimes and ownership
+
+| Object | Lifetime and owner |
+| --- | --- |
+| Charmd daemon | Resident process supervised by the agent/platform; precise ownership is an open decision. |
+| Charm instance | Durable unit-associated lifecycle from activation until removal. |
+| Charm process | Resident execution of an instance, supervised by Charmd; may restart after failure or upgrade. |
+| Change/task | Bounded operation that transitions an artifact or instance. |
+
+An activation change completes when the instance becomes ready. A manager then
+continues supervising its process. The task runner must not hold a task open for
+the entire charm lifetime, and a client disconnect must not determine whether
+the charm stays running.
+
+An artifact checksum is not an instance identity. Active artifact selection,
+mutable data, event progress, and process identity need separate instance state.
+The number of instances per daemon remains an open decision.
+
+### Reconciliation and event delivery
+
+Controller snapshots and notifications feed reconciliation of desired unit state
+with durable local progress and observed process state. Repeated inputs must not
+create duplicate instances or replay known completed work unnecessarily.
+Conflicting transitions for an instance must be serialized across changes.
+
+The resident charm protocol must define launch/readiness, event ordering and
+acknowledgement, Juju capability access, status/error reporting, backpressure,
+reconnect, and graceful removal. It is not yet specified. Reproducing the legacy
+uniter's subprocess-per-hook model is not the target execution contract.
+
+The design must distinguish local operation/event journals from authoritative
+controller state. It must account for uncertain execution outcomes and work
+completed before acknowledgement. At-least-once task execution does not imply
+that arbitrary charm events are safe to replay.
+
+### Process supervision and removal
+
+Use Pebble's supervision patterns as the reference for readiness, process exit,
+restart/backoff, health, and termination. Define and persist process ownership
+so restart reconciliation cannot create duplicates or mistake another process
+for a charm instance.
+
+Removal changes desired state so supervision cannot restart the instance. It
+then coordinates shutdown, eventual termination, and cleanup. Whether charm
+processes survive a Charmd/agent restart or are stopped and relaunched must be
+decided explicitly before supervision is implemented.
+
+### Legacy coexistence
+
+Juju selects the existing uniter or Charmd for a unit. They must never both own
+execution of that unit. Initially, select the runtime at deployment; live
+switching would need a separate ownership-transfer and state-conversion design.
+Existing Juju deployments retain the uniter for legacy execution. Charmd's
+in-tree `internals/runtime/legacy` adapter is a separate local prototype; its
+compatibility role and support scope must be decided before treating it as
+another deployment option. The current overlord selects that adapter directly,
+without a legacy/resident runtime selector.
+
+## Current architecture
+
+```text
+CLI / Go client
+      |
+      | HTTP over a Unix-domain socket
+      v
+Daemon API
+      |
+      v
+Overlord
+  |-- StateEngine: manager lifecycle and ensure passes
+  |-- State: changes, tasks, notices, and custom data
+  |     `-- file backend: atomic JSON checkpoints
+  |-- CharmManager: install planning and charm task handlers
+  |-- RuntimeManager: serialized hooks and durable hook phases
+  |-- ConfigManager: subscriptions, config fetches, and config changes
+  |-- LeadershipManager: subscriptions, snapshots, and election gates
+  `-- TaskRunner: bounded task execution for the managers above
+
+CharmManager --> CharmClient --> HTTP discovery or local archive source
+ConfigManager --> config service client --> HTTP/SSE or local YAML file
+LeadershipManager --> leadership service client --> HTTP/SSE or local YAML file
+RuntimeManager --> Runtime.RunHook --> legacy runner --> hook subprocess + hookd
+```
+
+### Entry point and runtime layout
+
+`cmd/charmd/main.go` first handles hook-tool invocations through tool-name
+symlinks, then delegates ordinary invocations to `internals/cli`. With no
+arguments the binary runs the daemon; subcommands use the Go client to contact
+the daemon.
+
+`$CHARMD` selects the runtime directory, defaulting to
+`/var/lib/charmd/default`:
+
+```text
+config.yaml           static configuration
+charmd.sock           daemon's HTTP socket
+state.json            persistent state checkpoint
+charms/<sha256>.charm  fetched archive
+charms/<sha256>/       unpacked installation
+```
+
+Configuration requires all three services: `charm-api`, `config-api`, and
+`leadership-api`. Each selects exactly one HTTP(S) `url` or absolute `path`.
+The charm path is an archive-source directory; the other paths are YAML files.
+See [example/config.yaml](example/config.yaml) for a complete local setup.
+
+### Responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| `client/` | Go API client, response handling, and change/notice operations. |
+| `internals/cli/` | Daemon startup, command parsing, presentation, and local notice acknowledgement state. |
+| `internals/daemon/` | HTTP routing, request validation, API responses, and notice access checks. |
+| `internals/overlord/` | State loading, checkpoint backend, manager lifecycle, and ensure scheduling. |
+| `internals/overlord/state/` | Generic changes, tasks, dependency graphs, execution, and notices; adapted from Pebble. |
+| `internals/overlord/charmstate/` | Charm-specific change construction, fetching, and archive installation. |
+| `internals/overlord/runtimestate/` | Hook tasks, durable execution phases, startup state, and global hook serialization. |
+| `internals/overlord/configapi/` | Configuration subscription lifecycle, durable notifications, and config fetch/hook changes. |
+| `internals/overlord/leadershipapi/` | Leadership subscription lifecycle, snapshot reconciliation, and election priority/fencing. |
+| `internals/charmapi/` | SHA-addressed discovery and archive acquisition through `CharmClient`. |
+| `internals/configapi/`, `internals/leadershipapi/` | External HTTP/SSE and local-file service clients. |
+| `internals/runtime/` | State-independent hook invocation and result interface; not yet a resident runtime contract. |
+| `internals/runtime/legacy/` | Per-hook context, discovery, process execution, temporary hookd sessions, and hook tools. |
+| `internals/config/` | Static YAML configuration loading and validation. |
+
+## Installation workflow
+
+1. `charmd install <sha256>` sends `POST /v1/charms` with an `install` action
+   and the archive checksum.
+2. The charm manager validates the checksum and creates an `install-charm`
+   change containing three tasks:
+
+   ```text
+   fetch-charm --> install-charm --> run-hook(install)
+   ```
+
+   The tasks retain the checksum and their predecessor dependencies. The change
+   is checkpointed when the state lock is released.
+3. The API returns HTTP 202 with the change ID. The CLI prints that ID;
+   accepting the request does not imply installation has completed.
+4. An ensure pass lets the task runner start the fetch task. It resolves the
+   checksum through `CharmClient`, verifies an existing cached archive or
+   acquires a missing one, and checks the archive's SHA-256. The resolved
+   metadata and local archive path are persisted on the fetch task.
+5. Once fetching succeeds, the install task reads its prerequisite's results
+   and extracts the ZIP archive into a temporary sibling directory. Extraction
+   rejects symbolic links and paths that escape the installation directory.
+   A rename publishes the completed directory as `charms/<sha256>`.
+6. The runtime manager runs the install hook through the legacy adapter using
+   the unpacked directory as its working directory. Only after that hook commits
+   and its task completes does the install change succeed. Failure prevents
+   configuration/startup from progressing.
+
+Configuration and leadership notifications create separate changes after the
+install hook succeeds. The normal startup progression is:
+
+```text
+install hook
+    --> leader-elected (when elected, before ordinary hooks)
+    --> fetch-config --> config-changed --> start
+```
+
+Initial configuration delivery belongs to the source: the local YAML source
+notifies for entries present when watching begins; an HTTP source must provide
+its own initial notification. Without a successful configuration hook, start is
+not scheduled. The first successful configuration commit atomically creates one
+start task for that installation. Its successful commit records startup, and
+later configuration notifications do not schedule another start. Failed or
+interrupted startup gates later configuration execution. This is durable hook
+ordering, not evidence that a charm process stays running after start returns.
+
+Filesystem and network work take place outside the shared state lock. Handlers
+acquire the lock to read their inputs and commit their results.
+
+## Artifact discovery and acquisition
+
+`CharmClient` exposes two operations: resolve a SHA-256 to `DownloadInfo`, and
+place that artifact at a specified cache path.
+
+For an HTTP source, discovery calls `GET /v1/charms/<sha256>` on the configured
+service. The response supplies the charm name, matching checksum, download URL,
+and optional metadata. The archive is downloaded to a temporary file, hashed,
+and renamed into the cache only after verification.
+
+For a local source, discovery reads `<sha256>.manifest`, a YAML file containing
+the charm name and optional metadata. Acquisition moves the source archive
+`<sha256>` into the cache using `os.Rename`; the fetch handler then verifies it.
+This consumes the source archive and requires the source and cache to support
+that rename, normally by residing on the same filesystem. The manifest remains
+in the source directory.
+
+`example/download-juju-charm.sh` is an external preparation tool: it downloads
+a named charm using Juju and publishes the hash-named archive and manifest.
+Charmd itself operates on the resulting content address.
+
+## Current hook adapter and service contracts
+
+The overlord constructs `legacy.Runtime` behind `Runtime.RunHook`. Each
+invocation receives a fresh context, configuration defaults overlaid with a
+service snapshot, and a fixed leadership snapshot. Hook discovery prefers an
+executable `dispatch` over `hooks/<name>`; a missing handler is a successful
+no-op. Supported hook names are `install`, `config-changed`, `leader-elected`,
+and `start`.
+
+For each handled hook, the adapter creates temporary tool symlinks and an
+invocation-scoped hookd Unix socket. Tools support `config-get`, `is-leader`,
+`juju-log`, `status-get`, and `status-set`. Output is recorded in task logs;
+status changes are saved in the task's hook result, not committed to Juju.
+Hookd requests finish and temporary resources are cleaned up before the runtime
+returns. There is no long-lived charm session or resident event protocol yet.
+
+All hooks are serialized globally. Service state is keyed by artifact checksum;
+notifications target the latest successful installation of that checksum.
+Startup state is keyed by the install-hook task identity. Hooks run in the
+unpacked artifact directory with synthetic local unit/model environment values.
+These are prototype constraints, not the target unit/instance identity model.
+
+### Configuration
+
+The configuration client fetches overrides from
+`GET /v1/charms/<sha256>/config` and watches `GET /v1/events` as SSE containing
+`config-changed` notifications with a `sha256` field. Its local-file equivalent
+uses a `charms` map from checksum to configuration overrides.
+
+The source owns semantic configuration comparison. The local source compares
+parsed snapshots, ignores invalid updates, and reports removal of an entry as
+restoration of defaults. The manager persists a count for every notification,
+then creates a separate `change-config` containing `fetch-config` and
+`run-hook(config-changed)`. Fetching saves an invocation snapshot; it does not
+reconstruct a historical value for every notification. The manager does not
+deduplicate equal values or synthesize a config notification on reconnect.
+
+### Leadership
+
+The leadership client fetches a JSON object with a boolean `leader` field from
+`GET /v1/charms/<sha256>/leadership` and watches SSE `leadership-changed`
+notifications on its service's `GET /v1/events`. Its local file uses a `charms`
+map from checksum to boolean; an absent entry means non-leader.
+
+The manager persists notifications, refreshes current authority, and gives
+`leader-elected` priority over ordinary hooks after installation. It rereads
+leadership immediately before hook execution and fixes that value for the
+invocation. A persisted election epoch fences obsolete election completions
+after observed leadership loss. Failed election work gates ordinary hooks for
+that election, while commit-only recovery can still finish. The service reports
+authority; Charmd neither obtains nor renews a leadership lease.
+
+Both service managers own their reconnecting subscription activities, persist
+incoming notifications under the shared state lock, and cancel/wait at shutdown.
+These source protocols carry checksum notifications, without durable replay
+cursors or controller acknowledgements. A reconnect alone does not synthesize
+notifications, though a source may emit initial entries again. Real controller
+snapshot/replay semantics remain part of the resident integration design.
+
+## State, scheduling, and recovery
+
+The overlord owns one `State`. Callers must hold its lock while reading or
+modifying state. Unlocking modified state synchronously checkpoints it; the
+backend writes and syncs a temporary JSON file, renames it over `state.json`,
+and syncs the parent directory.
+
+The state engine runs registered managers' `Ensure` methods. The task runner
+is registered after the domain managers so their work can be scheduled in the
+same pass. `EnsureBefore` requests an earlier pass when new work or a task
+transition makes progress possible; a periodic pass also runs every five
+minutes.
+
+The generic task runner supports concurrent runnable tasks, dependencies,
+scheduled retries, waits, aborts, optional undo handlers, and cleanup handlers.
+Charm fetch, unpack, hook execution, and config fetch register only forward
+handlers. Ordinary handler errors fail the task; retry support in the engine
+does not mean charm download or hook failures are automatically retried.
+
+On restart, the overlord loads the checkpoint and handlers may be entered again.
+Fetch/unpack reconcile existing files. Hooks use a durable phase journal that
+is separate from task-runner status:
+
+| Hook phase | Meaning and recovery |
+| --- | --- |
+| `queued` | Execution has not begun; prepare and execute normally. |
+| `pending` | Invocation inputs were checkpointed before runtime execution; after interruption its outcome is uncertain, so fail rather than blindly replay. |
+| `done` | Success or an intentional skip and its result were checkpointed; perform local commit only. |
+| `committed` | Local lifecycle bookkeeping and result propagation were recorded; finish task bookkeeping without executing the charm again. |
+
+Commit-only recovery uses saved inputs/results without querying services. Old
+in-flight hook tasks without phases are conservatively treated as uncertain.
+Hook errors gate later execution for that checksum, with leadership election
+gates managed separately by epoch. The prototype requeues recognized context
+cancellation; abrupt interruption leaves `pending`. This cancellation policy is
+specific to the adapter and is not a general guarantee that external effects
+can safely be retried. A user-facing hook retry/resolve API is not implemented.
+
+State checkpoints, filesystem operations, charm effects, and any future
+controller acknowledgement are separate commits. The hook's `committed` phase
+is local bookkeeping, not a controller acknowledgement. Shutdown stops ensure
+scheduling and task handlers, cancels/waits for subscriptions, removes state
+observers, and checkpoints the resulting state.
+
+## API and observability
+
+The daemon exposes:
+
+| Endpoint | Operations |
+| --- | --- |
+| `/v1/charms` | Submit an asynchronous install. |
+| `/v1/changes` | List changes, filtered by readiness. |
+| `/v1/changes/{id}` | Inspect or abort a change. |
+| `/v1/changes/{id}/wait` | Wait for a terminal outcome, optionally with a timeout. |
+| `/v1/notices` | List or long-poll notices; create custom notices. |
+| `/v1/notices/{id}` | Inspect a notice. |
+| `/health`, `/ready` | Process health and daemon readiness. |
+
+Change creation and status transitions generate `change-update` notices.
+Notices also support custom events and warnings. Notice acknowledgement in the
+CLI is tracked per socket in the user's configuration directory, separately
+from daemon state.
+
+On Linux, Unix peer credentials identify the caller, with UID 0 treated as an
+administrator. Notice handlers enforce user visibility and require an
+authenticated UID. The charm and change endpoints currently do not apply those
+per-user checks; access to the local socket is their access boundary.
+
+## Current scope and next milestones
+
+The implemented local lifecycle includes archive installation, install/config/
+leadership/start hooks, and hook recovery. Resident charm execution, real Juju
+controller integration, a resident event protocol, relations, upgrade/removal
+operations, and selection of an active charm are not implemented. There is also
+no instance inventory API.
+
+Go tests cover the service clients, managers, adapter, startup gates, and
+restoration of actual hook checkpoints. The LXD-backed scenarios in
+[tests/spread/README.md](tests/spread/README.md) exercise real daemon processes,
+generated hook-based charms, ordering, serialization, cancellation/interruption,
+and recovery. They do not demonstrate resident execution or Juju integration.
+
+The next work is to establish the Juju 4.1 and Pebble baselines, define the
+adapter's compatibility role, define the resident process contract and instance
+state, implement supervision, and prove a controller-driven resident lifecycle.
+[PLAN.md](PLAN.md) records the staged milestones, acceptance criteria, and
+subsequent capability coverage.

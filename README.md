@@ -3,6 +3,17 @@
 `charmd` is a small Pebble-inspired changes-and-tasks service. State is stored
 as an atomic JSON checkpoint in `state.json` (or in `$CHARMD/state.json`).
 
+The goal is a Pebble-aligned persistent charm runtime for Juju 4.1, retaining
+the existing uniter as the legacy path. Resident charm execution is planned;
+the current implementation installs archives and runs a local legacy hook
+adapter with config/leadership notifications, startup ordering, and recovery.
+That adapter launches a subprocess per hook and is distinct from the existing
+Juju uniter.
+
+See [DESIGN.md](DESIGN.md) for the architecture and persistence model,
+[PLAN.md](PLAN.md) for goals and milestones, and [AGENTS.md](AGENTS.md) for
+development rules.
+
 Set `$CHARMD` to the runtime directory. Charmd reads its configuration from
 `$CHARMD/config.yaml`, stores its checkpoint in `$CHARMD/state.json`, and
 listens on `$CHARMD/charmd.sock`. When unset, `/var/lib/charmd/default` is
@@ -14,6 +25,10 @@ an HTTP charm discovery service or a local source directory.
 services:
   charm-api:
     url: https://charm-discovery.example.test
+  config-api:
+    url: https://charm-config.example.test
+  leadership-api:
+    url: https://charm-leadership.example.test
 ```
 
 The HTTP service receives:
@@ -40,6 +55,10 @@ For a local source, configure an absolute directory:
 services:
   charm-api:
     path: /srv/charm-source
+  config-api:
+    path: /srv/charm-config.yaml
+  leadership-api:
+    path: /srv/charm-leadership.yaml
 ```
 
 For SHA `abc...`, the directory must contain both:
@@ -60,6 +79,29 @@ metadata:
 
 The local source archive is moved into Charmd's cache. Configured URLs must be
 HTTP or HTTPS and may not include credentials.
+
+All three services are required. The local configuration file maps archive
+checksums to overrides; for example:
+
+```yaml
+charms:
+  <sha256>:
+    greeting: hello
+```
+
+The local leadership file maps checksums to booleans:
+
+```yaml
+charms:
+  <sha256>: false
+```
+
+Use the actual 64-character checksum as the key and configuration options
+defined by the charm. Local file sources emit initial entries and semantic
+changes. HTTP sources supply their own notifications. See
+[DESIGN.md](DESIGN.md#current-hook-adapter-and-service-contracts) for the
+service contracts and [example/config.yaml](example/config.yaml) for local
+endpoint configuration.
 
 `example/download-juju-charm.sh` can populate the current directory from Juju:
 
@@ -86,10 +128,14 @@ install change.
 Fetched archives are stored atomically beneath `$CHARMD/charms` as
 `<sha256>.charm`. The fetch task persists the resolved download metadata and
 local archive path. The install task securely unpacks the archive into
-`$CHARMD/charms/<sha256>`.
+`$CHARMD/charms/<sha256>`, then a dependent task runs the legacy install hook.
+The install change succeeds only after that hook completes. Configuration
+notifications create separate changes; the first successful config hook
+schedules start once per installation. When elected leader, `leader-elected`
+takes priority over ordinary hooks. A successful start hook does not leave a
+resident charm process running.
 
-The read-only commands deliberately follow Pebble's command names and table
-layout:
+The CLI uses Pebble-style command names and table layouts:
 
 ```text
 charmd changes
@@ -104,8 +150,16 @@ charmd okay
 With no command, `charmd` runs the daemon and serves the changes and notices API on
 `charmd.sock` in the state directory. On Linux, notice access uses Unix peer
 credentials; callers without authenticated credentials are denied notice access.
-Interrupted handlers may run again after a restart; handlers must therefore be
-idempotent or reconcile external side effects.
+Handlers may be entered again after a restart. Hook recovery distinguishes
+unstarted work, uncertain execution, and known success awaiting local commit;
+uncertain hooks enter an error state rather than being blindly replayed. This
+local commit is not a Juju controller acknowledgement.
+
+## Lifecycle integration tests
+
+See [tests/spread/README.md](tests/spread/README.md) for the LXD-backed legacy
+hook lifecycle and recovery scenarios. These test the current local adapter,
+not resident charm execution or Juju 4.1 integration.
 
 ## Testing a local charm in LXC
 

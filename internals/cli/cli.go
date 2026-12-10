@@ -90,10 +90,11 @@ func runDaemon(paths runtimePathSet) error {
 		return err
 	}
 	o, err := overlord.New(&overlord.Options{
-		StatePath:     paths.state,
-		CharmAPI:      charmAPI,
-		ConfigAPI:     configAPI,
-		LeadershipAPI: leadershipAPI,
+		StatePath:            paths.state,
+		CharmAPI:             charmAPI,
+		ConfigAPI:            configAPI,
+		LeadershipAPI:        leadershipAPI,
+		UpdateStatusInterval: runtimeConfig.UpdateStatusInterval(),
 	})
 	if err != nil {
 		return err

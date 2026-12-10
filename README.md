@@ -136,12 +136,23 @@ schedules start once per installation. When elected leader, `leader-elected`
 takes priority over ordinary hooks. A successful start hook does not leave a
 resident charm process running.
 
-After successful startup, the first `update-status` is due five minutes later,
-then five minutes after each successful update commit. This is a fixed local
-interval. Deadlines survive daemon restarts; missed intervals coalesce into one overdue
-update. Only one update can be pending per installation. Hook errors retain the
-existing gates, and a failed or aborted update pauses the schedule. Each update
-uses the latest successful configuration snapshot and a fresh leadership read.
+Update-status follows Juju's idle-hook scheduling: a configurable nominal interval
+(default five minutes) has ±20% jitter, and the timer advances independently of
+hook completion. Successful hooks consume the timer version observed when they
+were selected; only an outstanding tick with no other pending work runs
+`update-status`. Each update uses the latest successful configuration snapshot and
+a fresh leadership read. Timer state resets on daemon restart; hook execution
+progress and error gates remain durable.
+
+Set the initial interval in `$CHARMD/config.yaml` using Juju's setting name and
+documented range (1m–60m):
+
+```yaml
+update-status-hook-interval: 5m
+```
+
+Controller model-config watching is not yet connected. The runtime manager exposes
+an interval-update boundary for that integration.
 See [DESIGN.md](DESIGN.md#periodic-update-status) for recovery and older-checkpoint
 behaviour.
 

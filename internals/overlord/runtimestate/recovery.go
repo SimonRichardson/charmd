@@ -34,6 +34,9 @@ func (m *Manager) blocked(task *state.Task, running []*state.Task) bool {
 	if m.startPending(task) {
 		return true
 	}
+	if m.statusWaiting(task) {
+		return true
+	}
 	var checksum string
 	if task.Get("charm-sha256", &checksum) != nil || checksum == "" {
 		return false

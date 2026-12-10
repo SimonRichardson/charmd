@@ -24,13 +24,17 @@ class UnixConnection(http.client.HTTPConnection):
 class Daemon:
     """Own an isolated daemon, local APIs, charm archive, and hook event history."""
 
-    def __init__(self, leader=False, dispatch=True, fail_install=False):
+    def __init__(self, leader=False, dispatch=True, fail_install=False,
+                 update_status_interval=None, controlled_clock=False):
         """Create the complete fixture before any watchers are started."""
         self.root = Path("/var/tmp/charmd-spread")
         self.root.mkdir()
         self.process = None
         self.log = None
-        self.binary = os.environ["CHARMD_BINARY"]
+        self.binary = os.environ["CHARMD_CLOCK_BINARY" if controlled_clock else "CHARMD_BINARY"]
+        self.clock_ns = 1_800_000_000_000_000_000 if controlled_clock else None
+        if controlled_clock:
+            self.write("clock", str(self.clock_ns))
         source = self.root / "source"
         source.mkdir()
         archive = self.root / "fixture.zip"
@@ -48,6 +52,7 @@ class Daemon:
         archive.rename(source / self.checksum)
         (source / (self.checksum + ".manifest")).write_text("name: spread-test\n")
         (self.root / "config.yaml").write_text(
+            (f"update-status-hook-interval: {update_status_interval}\n" if update_status_interval else "") +
             "services:\n"
             f"  charm-api:\n    path: {source}\n"
             f"  config-api:\n    path: {self.root}/charm-config.yaml\n"
@@ -124,9 +129,9 @@ class Daemon:
         finally:
             connection.close()
 
-    def wait(self, predicate, description):
+    def wait(self, predicate, description, timeout=60):
         """Poll an observable condition with a deadline and useful failure output."""
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.process is not None and self.process.poll() is not None:
                 raise AssertionError("daemon exited: " + (self.root / "daemon.log").read_text())
@@ -183,3 +188,9 @@ class Daemon:
     def leadership(self, leader):
         """Publish the local API's current leadership snapshot."""
         self.write("charm-leadership.yaml", f'charms:\n  "{self.checksum}": {str(leader).lower()}\n')
+
+    def advance(self, seconds):
+        """Advance only the test binary's status clock; real timers never change."""
+        assert self.clock_ns is not None, "this daemon uses the production clock"
+        self.clock_ns += int(seconds * 1_000_000_000)
+        self.write("clock", str(self.clock_ns))

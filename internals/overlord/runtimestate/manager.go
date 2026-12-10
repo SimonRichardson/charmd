@@ -22,9 +22,16 @@ const RunHookTask = "run-hook"
 
 // Manager owns hook execution on the shared task runner.
 type Manager struct {
-	state   *state.State
-	runtime charmRuntime.Runtime
-	now     func() time.Time
+	state          *state.State
+	runtime        charmRuntime.Runtime
+	now            func() time.Time
+	scheduleStatus func(time.Duration)
+	jitter         func(time.Duration) time.Duration
+	interval       time.Duration
+	timers         map[string]*statusTimer
+	observed       map[string]uint64
+	observerID     int
+	stopped        bool
 	// Leadership resolves and reconciles leadership immediately before hook execution.
 	Leadership func(context.Context, *state.Task) (bool, error)
 }
@@ -34,8 +41,18 @@ func NewManager(st *state.State, runner *state.TaskRunner, runtime charmRuntime.
 	if st == nil || runner == nil || runtime == nil {
 		panic("state, task runner and runtime are required")
 	}
-	m := &Manager{state: st, runtime: runtime, now: time.Now}
+	now, schedule := newStatusClock(st)
+	m := &Manager{state: st, runtime: runtime, now: now, scheduleStatus: schedule,
+		jitter: jitterUpdateStatus, interval: updateStatusInterval,
+		timers: make(map[string]*statusTimer), observed: make(map[string]uint64)}
 	m.recoverLegacyTasks()
+	st.Lock()
+	m.observerID = st.AddTaskStatusChangedHandler(func(task *state.Task, old, new state.Status) {
+		if task.Kind() == RunHookTask && new.Ready() {
+			st.EnsureBefore(0)
+		}
+	})
+	st.Unlock()
 	runner.AddHandler(RunHookTask, m.runHook, nil)
 	// The initial runtime models one local unit per charm installation. Serialize
 	// hooks to avoid concurrent mutations of the same charm's working directory.
@@ -75,6 +92,11 @@ func HookTask(st *state.State, previous *state.Task, name string) *state.Task {
 func (m *Manager) runHook(task *state.Task, tomb *tomb.Tomb) error {
 	m.state.Lock()
 	progress, err := readHookState(task)
+	if err == nil && progress.Step == hookDone {
+		// Juju constructs a new skip operation for commit-only recovery using
+		// the current remote snapshot. Timer versions from an old run are gone.
+		m.observeStatus(task)
+	}
 	m.state.Unlock()
 	if err != nil {
 		return err

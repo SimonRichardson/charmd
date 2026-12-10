@@ -23,6 +23,7 @@ repack: |
   tar -x -C "$staging" <&3
   mkdir -p "$staging/tests/spread/bin"
   CGO_ENABLED=0 GOOS=linux go build -o "$staging/tests/spread/bin/charmd" ./cmd/charmd
+  python3 tests/spread/lib/build-clock-daemon.py "$staging/tests/spread/bin/charmd-clock"
   # Normalize corporate host UIDs, which may exceed an unprivileged LXD idmap.
   tar --owner=0 --group=0 -c -C "$staging" . >&4
 
@@ -36,6 +37,7 @@ suites:
     environment:
       PYTHONPATH: $SPREAD_PATH/tests/spread/lib
       CHARMD_BINARY: $SPREAD_PATH/tests/spread/bin/charmd
+      CHARMD_CLOCK_BINARY: $SPREAD_PATH/tests/spread/bin/charmd-clock
     debug-each: |
       cat /var/tmp/charmd-spread/daemon.log || true
       cat /var/tmp/charmd-spread/history || true

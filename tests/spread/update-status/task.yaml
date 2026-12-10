@@ -1,4 +1,5 @@
-summary: Periodic update-status uses durable deadlines, serialized hooks, and safe recovery
-variants: [dispatch, standalone, failure, canceled, interrupted, executed, committed]
+summary: Juju-style update-status ticks run idle with jitter and safe hook recovery
+variants: [dispatch, standalone, idle, failure, canceled, interrupted, queued, executed, committed]
+kill-timeout: 5s
 execute: |
   python3 scenario.py "$SPREAD_VARIANT"

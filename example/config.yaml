@@ -1,3 +1,5 @@
+# Nominal interval; each timer reset applies Juju's ±20% jitter (range 1m–60m).
+update-status-hook-interval: 5m
 services:
   charm-api:
     path: /var/lib/charmd/default/charm-source

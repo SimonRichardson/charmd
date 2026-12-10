@@ -1,13 +1,15 @@
 # Lifecycle integration tests
 
-Run `spread -v` from the repository root with Go, Spread, and a configured LXD
+Run `spread -v` from the repository root with Go, Python 3, Spread, and a configured LXD
 installation available on the host. Use `spread -list` to list scenarios, or
 `spread -v tests/spread/initial-leader` to run one scenario. For scheduling
 regressions, use `spread -repeat 5`.
 
 Run `spread -v tests/spread/update-status` for periodic status hooks through
 dispatch and standalone entry points, including failure, cancellation, interruption,
-and commit-only recovery variants.
+ordinary-work priority and tick consumption, unprepared-tick loss on restart,
+and commit-only recovery variants. Every variant
+has a five-second execution timeout and advances a controlled clock instantly.
 
 Spread builds the current charmd source into a static Linux binary on the host
 and runs it in an isolated Ubuntu 24.04 container of the same architecture.
@@ -33,7 +35,7 @@ hook histories and terminal change statuses, including:
 - Failed configuration preventing start, failed/interrupted start blocking later
   configuration, cancellation recovery, and persistent startup across restarts.
 - Periodic update-status using the latest successful configuration, serialized
-  with queued config hooks, coalescing overdue intervals, pausing on error, and
+  with queued config hooks, resetting timer state on restart, pausing on error, and
   recovering queued/uncertain/executed/committed work without duplicate updates.
 
 A shared nonblocking file lock detects overlapping hooks. Gate files let the
@@ -51,7 +53,14 @@ execution/commit window deterministic without adding production failpoints. The
 Go recovery tests separately restore every checkpoint actually written by the
 backend during hook execution.
 
-The update-status scenarios advance persisted deadlines only while the daemon is
-stopped, modelling overdue downtime without waiting five minutes or changing the
-production interval. They exercise actual manager reconciliation and subprocess
-execution; the Go tests separately verify exact deadline scheduling.
+The update-status scenarios configure Juju's minimum nominal interval (1m), then
+advance a test-only clock past its jitter window (48–72 seconds) without sleeping.
+Spread builds a separate `charmd-clock` binary using a Go build overlay for the
+runtime clock/wakeup provider in `tests/spread/clock/timing.go`, selected with the
+`spreadclock` build tag; the normal binary retains real-time scheduling.
+The fixture still exercises production interval validation, jitter, manager
+reconciliation, and real hook subprocesses. Recovery variants edit only stopped
+checkpoints, including historical expired deadlines to verify those are ignored.
+Go tests additionally verify jitter bounds, interval-change resets, idle priority,
+and timer-version consumption before and during hook execution. LXD provisioning
+and host binary builds are outside the per-scenario five-second execution limit.

@@ -31,6 +31,7 @@ func newUpdateStatusFixture(c *tc.C, backend state.Backend, runtime charmRuntime
 		now:         time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 	f.manager.now = func() time.Time { return f.now }
+	f.manager.jitter = func(interval time.Duration) time.Duration { return interval }
 	return f
 }
 
@@ -62,7 +63,7 @@ func (b *deadlineBackend) EnsureBefore(delay time.Duration) {
 	b.deadlines = append(b.deadlines, delay)
 }
 
-// Deadlines are relative to successful commits, not ensure frequency or downtime.
+// Ticks are idle opportunities; successful ordinary hooks consume selected ticks.
 func (*updateStatusSuite) TestTimingAndSnapshots(c *tc.C) {
 	backend := &deadlineBackend{}
 	var updates []charmRuntime.Hook
@@ -89,8 +90,7 @@ func (*updateStatusSuite) TestTimingAndSnapshots(c *tc.C) {
 	}
 	c.Check(updateStatusTasks(f.st), tc.HasLen, 1)
 
-	// New configuration can commit while an update is queued. Use its snapshot
-	// when the update actually executes, not the old startup snapshot.
+	// Ordinary work wins over idle work and consumes the pending timer version.
 	holdUpdate := true
 	f.runner.AddBlocked(func(task *state.Task, _ []*state.Task) bool {
 		var name string
@@ -106,21 +106,26 @@ func (*updateStatusSuite) TestTimingAndSnapshots(c *tc.C) {
 		return true, nil
 	}
 	f.run(c)
+	c.Check(updates, tc.HasLen, 0)
+	c.Check(leaderReads, tc.Equals, 0)
+	f.now = f.now.Add(updateStatusInterval)
+	c.Assert(f.manager.Ensure(), tc.IsNil)
+	f.run(c)
 	c.Assert(updates, tc.HasLen, 1)
 	c.Check(updates[0].Config, tc.DeepEquals, map[string]any{"status": "latest"})
 	c.Check(updates[0].Leader, tc.Equals, true)
 	c.Check(leaderReads, tc.Equals, 1)
 	c.Assert(f.manager.Ensure(), tc.IsNil)
-	c.Check(updateStatusTasks(f.st), tc.HasLen, 1)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 2)
 	f.now = f.now.Add(24 * time.Hour)
 	for range 3 {
 		c.Assert(f.manager.Ensure(), tc.IsNil)
 	}
-	c.Check(updateStatusTasks(f.st), tc.HasLen, 2)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 3)
 	f.run(c)
 	c.Check(updates, tc.HasLen, 2)
 	c.Assert(f.manager.Ensure(), tc.IsNil)
-	c.Check(updateStatusTasks(f.st), tc.HasLen, 2)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 3)
 }
 
 func (*updateStatusSuite) TestStartupFailuresNeverSchedule(c *tc.C) {
@@ -299,29 +304,24 @@ func (*updateStatusSuite) TestCheckpointRecovery(c *tc.C) {
 		restored.st.Lock()
 		before, err := readHookState(task)
 		alreadyDone := task.Status() == state.DoneStatus
-		current, lifecycleErr := restored.manager.readLifecycle(f.task.ID())
-		savedDeadline := current.NextUpdateStatus
 		restored.st.Unlock()
 		c.Assert(err, tc.IsNil)
-		c.Assert(lifecycleErr, tc.IsNil)
 		seen[before.Step] = true
-		// An expired deadline cannot bypass a hook's unfinished bookkeeping.
+		// Restart has no timer debt and cannot bypass unfinished bookkeeping.
 		if !alreadyDone {
 			c.Assert(restored.manager.Ensure(), tc.IsNil)
 			c.Check(updateStatusTasks(restored.st), tc.HasLen, 1)
 		}
 		restored.run(c)
 		restored.st.Lock()
-		current, err = restored.manager.readLifecycle(f.task.ID())
 		status := task.Status()
 		restored.st.Unlock()
-		c.Assert(err, tc.IsNil)
 		switch before.Step {
 		case hookQueued:
-			c.Check(calls, tc.Equals, 1)
-			c.Check(leadershipReads, tc.Equals, 1)
+			// An unprepared idle opportunity is not a durable Juju event.
+			c.Check(calls, tc.Equals, 0)
+			c.Check(leadershipReads, tc.Equals, 0)
 			c.Check(status, tc.Equals, state.DoneStatus)
-			c.Check(current.NextUpdateStatus.Equal(now.Add(updateStatusInterval)), tc.Equals, true)
 		case hookPending:
 			c.Check(calls, tc.Equals, 0)
 			c.Check(status, tc.Equals, state.ErrorStatus)
@@ -331,17 +331,12 @@ func (*updateStatusSuite) TestCheckpointRecovery(c *tc.C) {
 			c.Check(calls, tc.Equals, 0)
 			c.Check(leadershipReads, tc.Equals, 0)
 			c.Check(status, tc.Equals, state.DoneStatus)
-			if before.Step == hookCommitted {
-				c.Check(current.NextUpdateStatus.Equal(savedDeadline), tc.Equals, true)
-			} else {
-				c.Check(current.NextUpdateStatus.Equal(now.Add(updateStatusInterval)), tc.Equals, true)
-			}
 		}
 	}
 	c.Check(seen, tc.DeepEquals, map[hookStep]bool{hookQueued: true, hookPending: true, hookDone: true, hookCommitted: true})
 }
 
-func (*updateStatusSuite) TestDeadlineSurvivesRestart(c *tc.C) {
+func (*updateStatusSuite) TestRestartResetsTimer(c *tc.C) {
 	f := newUpdateStatusFixture(c, nil, nil)
 	f.start(c)
 	f.st.Lock()
@@ -353,19 +348,24 @@ func (*updateStatusSuite) TestDeadlineSurvivesRestart(c *tc.C) {
 	}))
 	now := f.now.Add(4 * time.Minute)
 	restored.manager.now = func() time.Time { return now }
+	restored.manager.jitter = func(interval time.Duration) time.Duration { return interval }
 	c.Assert(restored.manager.Ensure(), tc.IsNil)
 	c.Check(updateStatusTasks(restored.st), tc.HasLen, 0)
 	now = now.Add(time.Minute)
 	c.Assert(restored.manager.Ensure(), tc.IsNil)
+	c.Check(updateStatusTasks(restored.st), tc.HasLen, 0)
+	now = now.Add(4 * time.Minute)
+	c.Assert(restored.manager.Ensure(), tc.IsNil)
 	c.Check(updateStatusTasks(restored.st), tc.HasLen, 1)
 }
 
-func (*updateStatusSuite) TestLegacyDeadlineInitializesOnce(c *tc.C) {
+func (*updateStatusSuite) TestLegacyDeadlineIsIgnored(c *tc.C) {
 	f := newUpdateStatusFixture(c, nil, nil)
 	f.start(c)
 	f.st.Lock()
-	current, err := f.manager.readLifecycle(f.task.ID())
-	current.NextUpdateStatus = time.Time{}
+	var current map[string]any
+	err := f.st.Get("charm-lifecycle-"+f.task.ID(), &current)
+	current["next-update-status"] = "2000-01-01T00:00:00Z"
 	f.st.Set("charm-lifecycle-"+f.task.ID(), current)
 	data, marshalErr := f.st.MarshalJSON()
 	f.st.Unlock()
@@ -376,6 +376,7 @@ func (*updateStatusSuite) TestLegacyDeadlineInitializesOnce(c *tc.C) {
 	}))
 	now := f.now.Add(24 * time.Hour)
 	restored.manager.now = func() time.Time { return now }
+	restored.manager.jitter = func(interval time.Duration) time.Duration { return interval }
 	c.Assert(restored.manager.Ensure(), tc.IsNil)
 	now = now.Add(time.Minute)
 	c.Assert(restored.manager.Ensure(), tc.IsNil)
@@ -413,4 +414,102 @@ func (*updateStatusSuite) TestSupersededInstallationIsSkipped(c *tc.C) {
 	f.st.Lock()
 	c.Check(tasks[0].Status(), tc.Equals, state.DoneStatus)
 	f.st.Unlock()
+}
+
+func (*updateStatusSuite) TestJitterMatchesJujuRange(c *tc.C) {
+	minimum, maximum := time.Hour, time.Duration(0)
+	for range 1000 {
+		delay := jitterUpdateStatus(5 * time.Minute)
+		c.Assert(delay >= 4*time.Minute && delay < 6*time.Minute, tc.Equals, true)
+		minimum = min(minimum, delay)
+		maximum = max(maximum, delay)
+	}
+	// Check that the full window is sampled, not merely a smaller range within it.
+	c.Check(minimum < 4*time.Minute+15*time.Second, tc.Equals, true)
+	c.Check(maximum > 6*time.Minute-15*time.Second, tc.Equals, true)
+}
+
+func (*updateStatusSuite) TestIntervalNotificationResetsTimerWithoutTick(c *tc.C) {
+	f := newUpdateStatusFixture(c, nil, nil)
+	f.start(c)
+	f.now = f.now.Add(4 * time.Minute)
+	c.Assert(f.manager.SetUpdateStatusInterval(10*time.Minute), tc.IsNil)
+	f.now = f.now.Add(time.Minute)
+	c.Assert(f.manager.Ensure(), tc.IsNil)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 0)
+	// Juju resets on notifications, even when the reported interval is unchanged.
+	c.Assert(f.manager.SetUpdateStatusInterval(10*time.Minute), tc.IsNil)
+	f.now = f.now.Add(9 * time.Minute)
+	c.Assert(f.manager.Ensure(), tc.IsNil)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 0)
+	f.now = f.now.Add(time.Minute)
+	c.Assert(f.manager.Ensure(), tc.IsNil)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 1)
+	for _, invalid := range []time.Duration{0, -time.Minute, time.Second, 61 * time.Minute} {
+		c.Check(f.manager.SetUpdateStatusInterval(invalid), tc.NotNil)
+	}
+	f.manager.Stop()
+	f.manager.Stop()
+	c.Check(f.manager.SetUpdateStatusInterval(time.Minute), tc.NotNil)
+	f.now = f.now.Add(time.Hour)
+	c.Assert(f.manager.Ensure(), tc.IsNil)
+	c.Check(updateStatusTasks(f.st), tc.HasLen, 1)
+}
+
+// A timer tick during either an ordinary or periodic hook survives that hook's
+// commit. Finishing a hook does not start a new full interval.
+func (*updateStatusSuite) TestTickDuringHookRemainsPending(c *tc.C) {
+	for _, name := range []string{"start", "config-changed", "update-status"} {
+		entered := make(chan struct{}, 1)
+		release := make(chan struct{})
+		block := false
+		f := newUpdateStatusFixture(c, nil, runtimeFunc(func(ctx context.Context, hook charmRuntime.Hook) (charmRuntime.Result, error) {
+			if block && hook.Name == name {
+				entered <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return charmRuntime.Result{}, ctx.Err()
+				}
+			}
+			return charmRuntime.Result{}, nil
+		}))
+		if name == "start" {
+			f.run(c)
+			f.queueConfig("initial")
+			f.run(c)
+		} else {
+			f.start(c)
+		}
+		block = true
+		if name == "config-changed" {
+			f.queueConfig("slow")
+		} else if name == "update-status" {
+			f.now = f.now.Add(updateStatusInterval)
+			c.Assert(f.manager.Ensure(), tc.IsNil)
+		}
+		c.Assert(f.runner.Ensure(), tc.IsNil)
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			c.Fatal("hook did not start")
+		}
+		f.now = f.now.Add(updateStatusInterval)
+		c.Assert(f.manager.Ensure(), tc.IsNil)
+		close(release)
+		f.runner.Wait()
+		block = false
+		c.Assert(f.manager.Ensure(), tc.IsNil)
+		f.settleHooks(c)
+		want := 1
+		if name == "update-status" {
+			want = 2
+		}
+		c.Check(updateStatusTasks(f.st), tc.HasLen, want)
+		f.st.Lock()
+		timer := f.manager.timers[f.task.ID()]
+		c.Check(timer.version, tc.Equals, timer.consumed)
+		c.Check(timer.next.Equal(f.now.Add(updateStatusInterval)), tc.Equals, true)
+		f.st.Unlock()
+	}
 }

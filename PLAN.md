@@ -54,7 +54,7 @@ The repository already provides:
   sources, plus manager-owned subscriptions and durable notification handling.
 - Durable hook phases, commit-only recovery, interruption/error gates, and
   startup state that schedules start after the first successful configuration,
-  and manager-owned periodic update-status deadlines.
+  and manager-owned periodic update-status scheduling.
 - Go lifecycle/recovery tests, LXD-backed Spread scenarios, and a manual LXC
   helper. See [tests/spread/README.md](tests/spread/README.md) for scenario scope.
 
@@ -104,15 +104,21 @@ Ahead of the resident-runtime milestones, the local hook prototype now supports
 select it as a supported Juju deployment path or change the resident target.
 
 - [x] Schedule bounded `update-status` changes through the runtime manager after
-  successful startup, using durable deadlines and the shared ensure loop.
+  successful startup, using the shared ensure loop.
 - [x] Verify repeated ensures, serialization, configuration snapshots, error gates,
   stale installations, and recovery across actual persisted checkpoints.
 
-**Acceptance:** First execution is due five minutes after successful start, then
-five minutes after each successful update commit. There is at most one pending
-update per installation, no catch-up burst after downtime, and no replay of an
-uncertain invocation. Existing checkpoints without deadlines initialize a fresh
-five-minute delay. See the local policy in `DESIGN.md`.
+- [x] Align timing and idle scheduling with the pinned current Juju uniter:
+  configurable intervals, ±20% jitter, independent ticks, successful-hook version
+  consumption, ordinary-work priority, and transient timer state on restart.
+
+**Acceptance:** A nominal five-minute timer has ±20% jitter and can be reset by
+interval updates. Update-status runs only when idle and a tick is still pending;
+successful hooks consume only the version observed when they were selected.
+Ticks during execution remain eligible. There is at most one pending update per
+installation, no timer-debt replay after restart, and no replay of an uncertain
+invocation. Go and Spread coverage verify these rules. See `DESIGN.md` for the
+reference and current integration boundaries.
 
 The order establishes dependencies. Within a milestone, implement small,
 verifiable slices. Check items only when their outcomes have been demonstrated.

@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/canonical/tc"
 )
@@ -12,6 +13,25 @@ func Test(t *testing.T) { tc.InternalTestingT(t) }
 type configSuite struct{}
 
 var _ = tc.InternalSuite(&configSuite{})
+
+func (*configSuite) TestUpdateStatusInterval(c *tc.C) {
+	base := "services:\n  charm-api:\n    path: /srv/charms\n  config-api:\n    path: /srv/config.yaml\n  leadership-api:\n    path: /srv/leadership.yaml\n"
+	for _, value := range []string{"", "1m", "30m", "60m"} {
+		raw := base
+		want := 5 * time.Minute
+		if value != "" {
+			raw += "update-status-hook-interval: " + value + "\n"
+			want, _ = time.ParseDuration(value)
+		}
+		cfg, err := Decode(strings.NewReader(raw))
+		c.Assert(err, tc.IsNil)
+		c.Check(cfg.UpdateStatusInterval(), tc.Equals, want)
+	}
+	for _, value := range []string{"0s", "-1m", "59s", "61m", "invalid"} {
+		_, err := Decode(strings.NewReader(base + "update-status-hook-interval: " + value + "\n"))
+		c.Check(err, tc.ErrorMatches, ".*update-status-hook-interval.*", tc.Commentf("interval %s", value))
+	}
+}
 
 func (s *configSuite) TestDecode(c *tc.C) {
 	rawConfig := "services:\n  charm-api:\n" +

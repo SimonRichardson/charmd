@@ -3,7 +3,6 @@ package runtimestate
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/SimonRichardson/charmd/internals/overlord/state"
 )
@@ -11,11 +10,10 @@ import (
 // lifecycle records startup and periodic hook progress independently of transient
 // config notifications and task-runner status. Each installation owns its lifecycle.
 type lifecycle struct {
-	Installed        bool      `json:"installed"`
-	Started          bool      `json:"started"`
-	StartTask        string    `json:"start-task,omitempty"`
-	NextUpdateStatus time.Time `json:"next-update-status,omitempty"`
-	UpdateStatusTask string    `json:"update-status-task,omitempty"`
+	Installed        bool   `json:"installed"`
+	Started          bool   `json:"started"`
+	StartTask        string `json:"start-task,omitempty"`
+	UpdateStatusTask string `json:"update-status-task,omitempty"`
 }
 
 // installationID follows older dependency chains when an explicit identity is absent.
@@ -50,9 +48,8 @@ func (m *Manager) readLifecycle(id string) (lifecycle, error) {
 	return current, err
 }
 
-// commitLifecycle schedules start with the first successful config commit, then
-// arms periodic updates on successful startup/update commit. The caller holds
-// state, and commitHook does not repeat already committed lifecycle effects.
+// commitLifecycle schedules start with the first successful config commit. The
+// caller holds state; periodic timer progress is independent of lifecycle commits.
 func (m *Manager) commitLifecycle(task *state.Task, name string) error {
 	if name != "install" && name != "config-changed" && name != "start" && name != "update-status" {
 		return nil
@@ -85,18 +82,7 @@ func (m *Manager) commitLifecycle(task *state.Task, name string) error {
 		if !current.Installed || current.StartTask != task.ID() {
 			return fmt.Errorf("start hook does not belong to the pending startup")
 		}
-		if !current.Started {
-			current.Started = true
-			current.NextUpdateStatus = m.now().Add(updateStatusInterval)
-			m.state.EnsureBefore(updateStatusInterval)
-		}
-	case "update-status":
-		// Retain the task identity until the runner also finishes bookkeeping,
-		// so an overdue deadline cannot overlap commit-only recovery.
-		if current.UpdateStatusTask == task.ID() {
-			current.NextUpdateStatus = m.now().Add(updateStatusInterval)
-			m.state.EnsureBefore(updateStatusInterval)
-		}
+		current.Started = true
 	}
 	task.Set("hook-install-task", id)
 	m.state.Set("charm-lifecycle-"+id, current)

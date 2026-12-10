@@ -31,6 +31,8 @@ type Options struct {
 	ConfigAPI configservice.Client
 	// LeadershipAPI observes and reads the current unit leadership.
 	LeadershipAPI leadservice.Client
+	// UpdateStatusInterval is the initial model interval; zero uses Juju's default.
+	UpdateStatusInterval time.Duration
 }
 
 // Overlord owns the sole State and coordinates managers and the shared task runner.
@@ -99,6 +101,12 @@ func New(opts *Options) (*Overlord, error) {
 		return nil, fmt.Errorf("find hook tool executable: %w", err)
 	}
 	o.runtimeMgr = runtimestate.NewManager(o.state, o.runner, &legacy.Runtime{Executable: executable})
+	if opts.UpdateStatusInterval != 0 {
+		if err := o.runtimeMgr.SetUpdateStatusInterval(opts.UpdateStatusInterval); err != nil {
+			o.runtimeMgr.Stop()
+			return nil, err
+		}
+	}
 	o.engine.AddManager(o.runtimeMgr)
 	o.configMgr = configstate.NewManager(o.state, o.runner, opts.ConfigAPI)
 	o.engine.AddManager(o.configMgr)

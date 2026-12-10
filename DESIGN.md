@@ -84,8 +84,16 @@ and the
 [`TaskRunner`](https://github.com/canonical/pebble/blob/075b2c47ba39f157030188b0757829ac377e1ab9/internals/overlord/state/taskrunner.go):
 managers reconcile deadlines and request `EnsureBefore`, while the shared runner
 executes bounded work. The update-status implementation follows this pattern,
-without copying upstream source. Unlike Pebble's transient pairing expiry, hook
-deadlines and pending task identity must survive daemon restarts.
+without copying upstream source. Hook progress and pending task identity are
+durable, while update-status timer state is transient, as in the Juju uniter.
+
+The current Juju update-status reference is local checkout revision
+`e6f3f111e92af9141f3025c2710ae41ca2529093`. The relevant files are
+`internal/worker/uniter/timer.go`, `remotestate/watcher.go`, `resolver.go`,
+`resolver/opfactory.go`, `operation/runhook.go`, and `environs/config/config.go`.
+These implementations also match the local `upstream/main` reference
+`3010e1d6739f0d9664da17a6c92f9a2b3a4e690b`. This is a pinned behavioural
+reference for this hook, not selection of the broader Juju 4.1 release baseline.
 
 ### Lifetimes and ownership
 
@@ -160,7 +168,7 @@ Overlord
   |-- State: changes, tasks, notices, and custom data
   |     `-- file backend: atomic JSON checkpoints
   |-- CharmManager: install planning and charm task handlers
-  |-- RuntimeManager: serialized hooks, durable phases, update-status deadlines
+  |-- RuntimeManager: serialized hooks, durable phases, transient update-status timers
   |-- ConfigManager: subscriptions, config fetches, and config changes
   |-- LeadershipManager: subscriptions, snapshots, and election gates
   `-- TaskRunner: bounded task execution for the managers above
@@ -350,15 +358,26 @@ does not establish a supported Juju deployment path for the adapter. Policy:
 - The runtime manager reconciles deadlines through `Ensure`/`EnsureBefore`; it
   creates a separate bounded `update-status` change with one ordinary `run-hook`
   task. No independent timer loop or long-running task is introduced.
-- The first deadline is five minutes after successful start commit. Successful
-  update commit advances it by five minutes from that commit, idempotently.
-  This fixed, non-jittered interval is local prototype policy, not Juju's
-  configurable/jittered update-status contract. There is no new controller API.
-- Persist the next deadline and pending task identity with installation lifecycle
-  state. Repeated ensures/restarts cannot queue a second update while one is
-  pending. Downtime coalesces into one overdue update rather than a catch-up burst.
-  Older started checkpoints without deadlines initialize one five-minute delay
-  on their first ensure after upgrade.
+- Match Juju's nominal five-minute interval and uniform ±20% jitter on every
+  timer reset. The local `update-status-hook-interval` setting accepts durations
+  from 1m to 60m, matching Juju's documented model setting. The runtime manager's
+  `SetUpdateStatusInterval` boundary resets active timers when an interval update
+  arrives, without emitting a tick. Controller model-config watching is not yet
+  wired; local configuration supplies the initial interval.
+- Timer expiry increments an in-memory version and schedules the next jittered
+  interval independently of hook completion. The timer begins when an installation
+  is first observed/prepared, not when start commits. Only started installations
+  are eligible for a periodic hook. Delay coalesces into one observed tick, never
+  a burst of missed intervals.
+- Update-status is idle work, behind other pending work for the same checksum.
+  Every successful hook commit consumes the timer version captured when that
+  hook was selected/prepared. A tick observed during execution remains pending;
+  a tick already covered by another successful hook does not run update-status.
+- Persist invocation progress and pending task identity, not timer deadlines or
+  versions. Restart starts a fresh jittered timer and discards timer debt, as does
+  Juju's remote watcher. Ignore old prototype `next-update-status` fields. An
+  unprepared periodic task can be skipped when its transient tick no longer
+  exists; recognized-cancellation retries retain their queued invocation intent.
 - Use the latest successful installation for each checksum. Skip obsolete queued
   updates if a newer successful installation supersedes them. At execution, use
   the most recently completed successful configuration hook's snapshot for that
@@ -369,6 +388,9 @@ does not establish a supported Juju deployment path for the adapter. Policy:
   no recurring tasks accumulate behind it. Known success recovers commit-only;
   recognized cancellation retains the existing adapter requeue policy. Manager
   scheduling stops with the overlord, and task shutdown uses the existing runner.
+  Juju's operator-resolution and automatic hook-retry machinery remain outside
+  the current local adapter; timer ticks do not bypass hook errors. Charmd has no
+  controller executing-status writes to suppress for update-status.
 
 ## State, scheduling, and recovery
 
@@ -451,6 +473,14 @@ restoration of actual hook checkpoints. The LXD-backed scenarios in
 [tests/spread/README.md](tests/spread/README.md) exercise real daemon processes,
 generated hook-based charms, ordering, serialization, cancellation/interruption,
 and recovery. They do not demonstrate resident execution or Juju integration.
+
+Update-status Spread scenarios have a five-second per-scenario limit. A Go build
+overlay substitutes only the runtime manager's clock/deadline-wakeup provider in
+a separate test binary. The fixture advances that clock explicitly and the test
+provider bounds ensure wakeups to 5ms; the production binary uses real time and
+normal ensure deadlines. Interval validation, jitter, version consumption, hook
+execution, and recovery use the same code in both binaries. There is no production
+test endpoint, shortened model interval, or extra scheduling loop.
 
 The next resident-runtime work is to finish the Juju 4.1 and Pebble baseline
 assessment, define the adapter's compatibility role, define the resident process

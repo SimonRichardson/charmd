@@ -8,13 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Config contains services charmd may call while processing changes.
 type Config struct {
-	Services Services `yaml:"services"`
+	Services                 Services `yaml:"services"`
+	UpdateStatusHookInterval string   `yaml:"update-status-hook-interval,omitempty"`
 }
 
 // Services names the APIs charmd calls.
@@ -56,6 +58,12 @@ func Decode(r io.Reader) (*Config, error) {
 
 // Validate ensures configured endpoints are usable by charmd.
 func (c *Config) Validate() error {
+	if c.UpdateStatusHookInterval != "" {
+		interval, err := time.ParseDuration(c.UpdateStatusHookInterval)
+		if err != nil || interval < time.Minute || interval > time.Hour {
+			return fmt.Errorf("update-status-hook-interval: must be a duration between 1m and 60m")
+		}
+	}
 	for _, service := range []struct {
 		name     string
 		endpoint Endpoint
@@ -80,6 +88,15 @@ func (c *Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// UpdateStatusInterval returns the validated nominal interval, using Juju's default.
+func (c *Config) UpdateStatusInterval() time.Duration {
+	if c.UpdateStatusHookInterval == "" {
+		return 5 * time.Minute
+	}
+	interval, _ := time.ParseDuration(c.UpdateStatusHookInterval)
+	return interval
 }
 
 // ValidateEndpoint ensures an endpoint is usable by charmd.

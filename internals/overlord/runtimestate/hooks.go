@@ -70,6 +70,9 @@ func HookStarted(task *state.Task) bool {
 func (m *Manager) prepareHook(ctx context.Context, task *state.Task) (invocation, error) {
 	m.state.Lock()
 	input, err := hookInputs(task)
+	if err == nil {
+		m.observeStatus(task)
+	}
 	if err == nil && input.Name == "update-status" {
 		input, err = m.prepareUpdateStatus(task, input)
 	}
@@ -171,6 +174,7 @@ func (m *Manager) commitHook(task *state.Task, progress hookState) error {
 	task.Set("charm-install-path", progress.Invocation.Dir)
 	task.Set("hook-config", progress.Invocation.Config)
 	task.Set("hook-result", progress.Result)
+	m.commitStatus(task)
 	progress.Step = hookCommitted
 	task.Set("hook-state", progress)
 	return nil

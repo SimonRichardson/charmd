@@ -5,6 +5,10 @@ installation available on the host. Use `spread -list` to list scenarios, or
 `spread -v tests/spread/initial-leader` to run one scenario. For scheduling
 regressions, use `spread -repeat 5`.
 
+Run `spread -v tests/spread/update-status` for periodic status hooks through
+dispatch and standalone entry points, including failure, cancellation, interruption,
+and commit-only recovery variants.
+
 Spread builds the current charmd source into a static Linux binary on the host
 and runs it in an isolated Ubuntu 24.04 container of the same architecture.
 Guests need Python 3, which is included in the Ubuntu image. No charm download
@@ -28,6 +32,9 @@ hook histories and terminal change statuses, including:
 - Queued, executed, and committed checkpoints resuming at the appropriate phase.
 - Failed configuration preventing start, failed/interrupted start blocking later
   configuration, cancellation recovery, and persistent startup across restarts.
+- Periodic update-status using the latest successful configuration, serialized
+  with queued config hooks, coalescing overdue intervals, pausing on error, and
+  recovering queued/uncertain/executed/committed work without duplicate updates.
 
 A shared nonblocking file lock detects overlapping hooks. Gate files let the
 leadership scenario queue work while a hook is demonstrably running. Polls have
@@ -43,3 +50,8 @@ from a real completed invocation while the daemon is stopped. This makes the tin
 execution/commit window deterministic without adding production failpoints. The
 Go recovery tests separately restore every checkpoint actually written by the
 backend during hook execution.
+
+The update-status scenarios advance persisted deadlines only while the daemon is
+stopped, modelling overdue downtime without waiting five minutes or changing the
+production interval. They exercise actual manager reconciliation and subprocess
+execution; the Go tests separately verify exact deadline scheduling.

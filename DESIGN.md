@@ -14,10 +14,10 @@ use changes and tasks; ongoing charm-process supervision belongs to managers.
 
 The current implementation obtains, verifies, and unpacks SHA-256-addressed
 archives, then runs a local legacy hook adapter. It supports install,
-configuration, leadership, and startup hooks with durable recovery. Each hook
-still executes as a separate subprocess; this is not resident charm execution
-or the existing Juju uniter. Resident supervision and Juju agent/controller
-integration are not implemented yet.
+configuration, leadership, startup, and periodic status hooks with durable
+recovery. Each hook still executes as a separate subprocess; this is not resident
+charm execution or the existing Juju uniter. Resident supervision and Juju
+agent/controller integration are not implemented yet.
 
 This document distinguishes the target architecture from current behaviour.
 [PLAN.md](PLAN.md) defines the implementation milestones and open decisions;
@@ -73,8 +73,19 @@ Juju unit agent / runtime selection
 The manager responsibilities above are target boundaries, not implemented
 packages or fixed manager names. Their concrete split and the location of the
 Juju integration layer must be decided against Pebble and Juju reference
-implementations. No Juju 4.1 or Pebble reference revision has been selected yet;
-pinning them is the first milestone in `PLAN.md`.
+implementations. The Pebble reference is
+[`075b2c47ba39f157030188b0757829ac377e1ab9`](https://github.com/canonical/pebble/tree/075b2c47ba39f157030188b0757829ac377e1ab9).
+No Juju 4.1 reference revision has been selected yet; the broader baseline
+assessment remains the first resident-runtime milestone in `PLAN.md`.
+
+For periodic hook scheduling, the inspected Pebble references are
+[`PairingManager.Ensure`](https://github.com/canonical/pebble/blob/075b2c47ba39f157030188b0757829ac377e1ab9/internals/overlord/pairingstate/manager.go)
+and the
+[`TaskRunner`](https://github.com/canonical/pebble/blob/075b2c47ba39f157030188b0757829ac377e1ab9/internals/overlord/state/taskrunner.go):
+managers reconcile deadlines and request `EnsureBefore`, while the shared runner
+executes bounded work. The update-status implementation follows this pattern,
+without copying upstream source. Unlike Pebble's transient pairing expiry, hook
+deadlines and pending task identity must survive daemon restarts.
 
 ### Lifetimes and ownership
 
@@ -149,7 +160,7 @@ Overlord
   |-- State: changes, tasks, notices, and custom data
   |     `-- file backend: atomic JSON checkpoints
   |-- CharmManager: install planning and charm task handlers
-  |-- RuntimeManager: serialized hooks and durable hook phases
+  |-- RuntimeManager: serialized hooks, durable phases, update-status deadlines
   |-- ConfigManager: subscriptions, config fetches, and config changes
   |-- LeadershipManager: subscriptions, snapshots, and election gates
   `-- TaskRunner: bounded task execution for the managers above
@@ -193,7 +204,7 @@ See [example/config.yaml](example/config.yaml) for a complete local setup.
 | `internals/overlord/` | State loading, checkpoint backend, manager lifecycle, and ensure scheduling. |
 | `internals/overlord/state/` | Generic changes, tasks, dependency graphs, execution, and notices; adapted from Pebble. |
 | `internals/overlord/charmstate/` | Charm-specific change construction, fetching, and archive installation. |
-| `internals/overlord/runtimestate/` | Hook tasks, durable execution phases, startup state, and global hook serialization. |
+| `internals/overlord/runtimestate/` | Hook tasks, durable execution phases, startup state, periodic update-status scheduling, and global hook serialization. |
 | `internals/overlord/configapi/` | Configuration subscription lifecycle, durable notifications, and config fetch/hook changes. |
 | `internals/overlord/leadershipapi/` | Leadership subscription lifecycle, snapshot reconciliation, and election priority/fencing. |
 | `internals/charmapi/` | SHA-addressed discovery and archive acquisition through `CharmClient`. |
@@ -279,7 +290,7 @@ invocation receives a fresh context, configuration defaults overlaid with a
 service snapshot, and a fixed leadership snapshot. Hook discovery prefers an
 executable `dispatch` over `hooks/<name>`; a missing handler is a successful
 no-op. Supported hook names are `install`, `config-changed`, `leader-elected`,
-and `start`.
+`start`, and `update-status`.
 
 For each handled hook, the adapter creates temporary tool symlinks and an
 invocation-scoped hookd Unix socket. Tools support `config-get`, `is-leader`,
@@ -330,6 +341,34 @@ These source protocols carry checksum notifications, without durable replay
 cursors or controller acknowledgements. A reconnect alone does not synthesize
 notifications, though a source may emit initial entries again. Real controller
 snapshot/replay semantics remain part of the resident integration design.
+
+### Periodic update-status
+
+The local adapter supports `update-status` for development/test use. This
+does not establish a supported Juju deployment path for the adapter. Policy:
+
+- The runtime manager reconciles deadlines through `Ensure`/`EnsureBefore`; it
+  creates a separate bounded `update-status` change with one ordinary `run-hook`
+  task. No independent timer loop or long-running task is introduced.
+- The first deadline is five minutes after successful start commit. Successful
+  update commit advances it by five minutes from that commit, idempotently.
+  This fixed, non-jittered interval is local prototype policy, not Juju's
+  configurable/jittered update-status contract. There is no new controller API.
+- Persist the next deadline and pending task identity with installation lifecycle
+  state. Repeated ensures/restarts cannot queue a second update while one is
+  pending. Downtime coalesces into one overdue update rather than a catch-up burst.
+  Older started checkpoints without deadlines initialize one five-minute delay
+  on their first ensure after upgrade.
+- Use the latest successful installation for each checksum. Skip obsolete queued
+  updates if a newer successful installation supersedes them. At execution, use
+  the most recently completed successful configuration hook's snapshot for that
+  installation (falling back to startup's snapshot), and the usual freshly read
+  leadership snapshot. Preserve election priority and global serialization.
+- Ordinary hook failures and uncertain execution keep the existing gates. A
+  failed or aborted update remains the pending task and pauses periodic work;
+  no recurring tasks accumulate behind it. Known success recovers commit-only;
+  recognized cancellation retains the existing adapter requeue policy. Manager
+  scheduling stops with the overlord, and task shutdown uses the existing runner.
 
 ## State, scheduling, and recovery
 
@@ -402,10 +441,10 @@ per-user checks; access to the local socket is their access boundary.
 ## Current scope and next milestones
 
 The implemented local lifecycle includes archive installation, install/config/
-leadership/start hooks, and hook recovery. Resident charm execution, real Juju
-controller integration, a resident event protocol, relations, upgrade/removal
-operations, and selection of an active charm are not implemented. There is also
-no instance inventory API.
+leadership/start/update-status hooks, and hook recovery. Resident charm execution,
+real Juju controller integration, a resident event protocol, relations,
+upgrade/removal operations, and selection of an active charm are not implemented.
+There is also no instance inventory API.
 
 Go tests cover the service clients, managers, adapter, startup gates, and
 restoration of actual hook checkpoints. The LXD-backed scenarios in
@@ -413,8 +452,9 @@ restoration of actual hook checkpoints. The LXD-backed scenarios in
 generated hook-based charms, ordering, serialization, cancellation/interruption,
 and recovery. They do not demonstrate resident execution or Juju integration.
 
-The next work is to establish the Juju 4.1 and Pebble baselines, define the
-adapter's compatibility role, define the resident process contract and instance
-state, implement supervision, and prove a controller-driven resident lifecycle.
+The next resident-runtime work is to finish the Juju 4.1 and Pebble baseline
+assessment, define the adapter's compatibility role, define the resident process
+contract and instance state, implement supervision, and prove a controller-driven
+resident lifecycle.
 [PLAN.md](PLAN.md) records the staged milestones, acceptance criteria, and
 subsequent capability coverage.

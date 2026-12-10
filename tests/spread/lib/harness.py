@@ -39,7 +39,7 @@ class Daemon:
             charm.writestr("metadata.yaml", "name: spread-test\n")
             charm.writestr("config.yaml", "options:\n  status:\n    type: string\n    default: world\n")
             scripts = ["dispatch"] if dispatch else ["hooks/" + hook for hook in
-                       ("install", "leader-elected", "config-changed", "start")]
+                       ("install", "leader-elected", "config-changed", "start", "update-status")]
             for name in scripts:
                 info = zipfile.ZipInfo(name)
                 info.external_attr = 0o100755 << 16

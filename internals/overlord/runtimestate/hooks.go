@@ -70,6 +70,9 @@ func HookStarted(task *state.Task) bool {
 func (m *Manager) prepareHook(ctx context.Context, task *state.Task) (invocation, error) {
 	m.state.Lock()
 	input, err := hookInputs(task)
+	if err == nil && input.Name == "update-status" {
+		input, err = m.prepareUpdateStatus(task, input)
+	}
 	m.state.Unlock()
 	if err == nil && m.Leadership != nil {
 		input.Leader, err = m.Leadership(ctx, task)
@@ -156,6 +159,9 @@ func (m *Manager) saveHookState(task *state.Task, progress hookState) {
 func (m *Manager) commitHook(task *state.Task, progress hookState) error {
 	if progress.Invocation.Dir == "" || progress.Invocation.Name == "" {
 		return fmt.Errorf("completed hook has no saved invocation")
+	}
+	if progress.Step == hookCommitted {
+		return nil
 	}
 	m.state.Lock()
 	defer m.state.Unlock()

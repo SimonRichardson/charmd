@@ -166,7 +166,7 @@ func (*legacySuite) TestLifecycleHooks(c *tc.C) {
 	c.Assert(err, tc.IsNil)
 
 	runtime := &Runtime{Executable: exe}
-	for _, name := range []string{"install", "config-changed", "leader-elected", "start"} {
+	for _, name := range []string{"install", "config-changed", "leader-elected", "start", "update-status"} {
 		for _, handler := range []string{"dispatch", "hooks/" + name} {
 			dir := charm(c, `
 [ "$JUJU_DISPATCH_PATH" = "hooks/$JUJU_HOOK_NAME" ]

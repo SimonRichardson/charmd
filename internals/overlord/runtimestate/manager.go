@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"gopkg.in/tomb.v2"
 
@@ -23,6 +24,7 @@ const RunHookTask = "run-hook"
 type Manager struct {
 	state   *state.State
 	runtime charmRuntime.Runtime
+	now     func() time.Time
 	// Leadership resolves and reconciles leadership immediately before hook execution.
 	Leadership func(context.Context, *state.Task) (bool, error)
 }
@@ -32,7 +34,7 @@ func NewManager(st *state.State, runner *state.TaskRunner, runtime charmRuntime.
 	if st == nil || runner == nil || runtime == nil {
 		panic("state, task runner and runtime are required")
 	}
-	m := &Manager{state: st, runtime: runtime}
+	m := &Manager{state: st, runtime: runtime, now: time.Now}
 	m.recoverLegacyTasks()
 	runner.AddHandler(RunHookTask, m.runHook, nil)
 	// The initial runtime models one local unit per charm installation. Serialize
@@ -40,9 +42,6 @@ func NewManager(st *state.State, runner *state.TaskRunner, runtime charmRuntime.
 	runner.AddBlocked(m.blocked)
 	return m
 }
-
-// Ensure leaves task scheduling to the shared task runner.
-func (m *Manager) Ensure() error { return nil }
 
 // InstallTask creates the install hook after unpacking. The caller holds the state lock.
 func InstallTask(st *state.State, install *state.Task) *state.Task {

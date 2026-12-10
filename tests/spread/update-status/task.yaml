@@ -1,0 +1,4 @@
+summary: Periodic update-status uses durable deadlines, serialized hooks, and safe recovery
+variants: [dispatch, standalone, failure, canceled, interrupted, executed, committed]
+execute: |
+  python3 scenario.py "$SPREAD_VARIANT"

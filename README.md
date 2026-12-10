@@ -6,7 +6,8 @@ as an atomic JSON checkpoint in `state.json` (or in `$CHARMD/state.json`).
 The goal is a Pebble-aligned persistent charm runtime for Juju 4.1, retaining
 the existing uniter as the legacy path. Resident charm execution is planned;
 the current implementation installs archives and runs a local legacy hook
-adapter with config/leadership notifications, startup ordering, and recovery.
+adapter with config/leadership notifications, startup ordering, periodic
+`update-status`, and recovery.
 That adapter launches a subprocess per hook and is distinct from the existing
 Juju uniter.
 
@@ -134,6 +135,15 @@ notifications create separate changes; the first successful config hook
 schedules start once per installation. When elected leader, `leader-elected`
 takes priority over ordinary hooks. A successful start hook does not leave a
 resident charm process running.
+
+After successful startup, the first `update-status` is due five minutes later,
+then five minutes after each successful update commit. This is a fixed local
+interval. Deadlines survive daemon restarts; missed intervals coalesce into one overdue
+update. Only one update can be pending per installation. Hook errors retain the
+existing gates, and a failed or aborted update pauses the schedule. Each update
+uses the latest successful configuration snapshot and a fresh leadership read.
+See [DESIGN.md](DESIGN.md#periodic-update-status) for recovery and older-checkpoint
+behaviour.
 
 The CLI uses Pebble-style command names and table layouts:
 

@@ -47,19 +47,20 @@ The repository already provides:
   dependent `fetch-charm` and `install-charm` tasks.
 - A hook-oriented `Runtime.RunHook` interface and an in-tree legacy adapter,
   currently selected by the overlord, that executes `install`, `leader-elected`,
-  `config-changed`, and `start` in separate subprocesses.
+  `config-changed`, `start`, and `update-status` in separate subprocesses.
 - Per-invocation hook tools for configuration, leadership, logging, and status,
   with configuration/leadership snapshots and locally persisted hook results.
 - Configuration and leadership service clients with HTTP/SSE and local YAML
   sources, plus manager-owned subscriptions and durable notification handling.
 - Durable hook phases, commit-only recovery, interruption/error gates, and
-  startup state that schedules start after the first successful configuration.
+  startup state that schedules start after the first successful configuration,
+  and manager-owned periodic update-status deadlines.
 - Go lifecycle/recovery tests, LXD-backed Spread scenarios, and a manual LXC
   helper. See [tests/spread/README.md](tests/spread/README.md) for scenario scope.
 
 The install change now ends after the legacy install hook; configuration,
-leadership, and startup hooks are scheduled separately. This is a local
-hook-execution prototype, not the resident runtime or the existing Juju uniter.
+leadership, startup, and periodic status hooks are scheduled separately. This is a
+local hook-execution prototype, not the resident runtime or the existing Juju uniter.
 There is no runtime selector in the current overlord, resident charm supervision,
 or Juju unit-agent/controller integration.
 
@@ -95,6 +96,23 @@ complete solely because a similarly named hook or manager exists.
    archive content, not a unit, process, or mutable instance directory.
 
 ## Milestones
+
+### Local adapter slice: periodic update-status
+
+Ahead of the resident-runtime milestones, the local hook prototype now supports
+`update-status`. The adapter remains a local development/test path; this does not
+select it as a supported Juju deployment path or change the resident target.
+
+- [x] Schedule bounded `update-status` changes through the runtime manager after
+  successful startup, using durable deadlines and the shared ensure loop.
+- [x] Verify repeated ensures, serialization, configuration snapshots, error gates,
+  stale installations, and recovery across actual persisted checkpoints.
+
+**Acceptance:** First execution is due five minutes after successful start, then
+five minutes after each successful update commit. There is at most one pending
+update per installation, no catch-up burst after downtime, and no replay of an
+uncertain invocation. Existing checkpoints without deadlines initialize a fresh
+five-minute delay. See the local policy in `DESIGN.md`.
 
 The order establishes dependencies. Within a milestone, implement small,
 verifiable slices. Check items only when their outcomes have been demonstrated.

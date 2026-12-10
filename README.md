@@ -7,59 +7,86 @@ Set `$CHARMD` to the runtime directory. Charmd reads its configuration from
 `$CHARMD/config.yaml`, stores its checkpoint in `$CHARMD/state.json`, and
 listens on `$CHARMD/charmd.sock`. When unset, `/var/lib/charmd/default` is
 used.
-When `services.charm-api` is empty or absent, charmd uses Charmhub. The
-checked-in `example/config.yaml` selects this default:
+Charmd discovers SHA-addressed archives through exactly one configured source:
+an HTTP charm discovery service or a local source directory.
 
 ```yaml
 services:
   charm-api:
+    url: https://charm-discovery.example.test
 ```
 
-Choose a backend during daemon setup. Charmhub accepts an optional alternate
-server URL and base override. The base uses the conventional
-`NAME@CHANNEL/ARCHITECTURE` form, such as `ubuntu@22.04/amd64`; when unset,
-Charmd detects it from the host. Juju requires the base URL of its
-S3-compatible blob endpoint and downloads archives at `sha256/<digest>`:
+The HTTP service receives:
+
+```text
+GET /v1/charms/<sha256>
+```
+
+and returns:
+
+```json
+{
+  "name": "postgresql-k8s",
+  "sha256": "<sha256>",
+  "download-url": "https://archive.example.test/postgresql-k8s.charm"
+}
+```
+
+Charmd downloads and verifies `download-url` against `sha256`.
+
+For a local source, configure an absolute directory:
 
 ```yaml
 services:
   charm-api:
-    type: juju
-    url: https://juju.example.test/charm-store
+    path: /srv/charm-source
 ```
 
-Configured URLs must be HTTP or HTTPS and may not include credentials.
+For SHA `abc...`, the directory must contain both:
 
-The checked-in example selects Charmhub and configures its compatible base:
+```text
+/srv/charm-source/abc...
+/srv/charm-source/abc....manifest
+```
+
+The manifest is YAML and provides the charm name plus optional metadata:
 
 ```yaml
-services:
-  charm-api:
-    type: charmhub
-    base: ubuntu@22.04/amd64
+name: postgresql-k8s
+metadata:
+  revision: 42
+  channel: 14/stable
 ```
+
+The local source archive is moved into Charmd's cache. Configured URLs must be
+HTTP or HTTPS and may not include credentials.
+
+`example/download-juju-charm.sh` can populate the current directory from Juju:
+
+```bash
+example/download-juju-charm.sh juju-qa-test
+```
+
+It takes the charm name as its only argument, runs `juju download`, calculates
+the archive SHA-256, and publishes `<sha256>` with `<sha256>.manifest` beside
+it in the current directory.
 
 Charm installation is asynchronous. `POST /v1/charms` accepts:
 
 ```json
 {
   "action": "install",
-  "name": "postgresql-k8s",
-  "sha256": "optional 64-character hexadecimal checksum",
-  "revision": 42,
-  "channel": "14/stable"
+  "sha256": "64-character hexadecimal checksum"
 }
 ```
 
-`name` is required. The Charmhub backend uses `name`, and can additionally use
-`revision` and `channel`; when `sha256` is supplied, the resolved archive must
-match it. The Juju backend requires `sha256` and reads the archive from its
-`sha256/<digest>` blob path; `revision` and `channel` are not used by that
-backend. All selectors are persisted with the install change.
+`sha256` is required and identifies the archive. It is persisted with the
+install change.
 
 Fetched archives are stored atomically beneath `$CHARMD/charms` as
-`<sha256>.charm`. The fetch task persists both the resolved download metadata
-and local archive path for the subsequent install task.
+`<sha256>.charm`. The fetch task persists the resolved download metadata and
+local archive path. The install task securely unpacks the archive into
+`$CHARMD/charms/<sha256>`.
 
 The read-only commands deliberately follow Pebble's command names and table
 layout:
@@ -67,7 +94,7 @@ layout:
 ```text
 charmd changes
 charmd tasks <change-id>
-charmd install [--revision REVISION] [--channel CHANNEL] <charm-name>
+charmd install <sha256>
 charmd notices [--type TYPE] [--key KEY] [--timeout DURATION]
 charmd notice <id>
 charmd notice <type> <key>

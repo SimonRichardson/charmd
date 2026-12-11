@@ -292,6 +292,15 @@ in the source directory.
 a named charm using Juju and publishes the hash-named archive and manifest.
 Charmd itself operates on the resulting content address.
 
+`charmd install --dir <directory> <sha256>` (or `-d`) is a CLI-side staging
+convenience. Before submitting the normal install request, it reads
+`$CHARMD/config.yaml` and moves `<sha256>` and `<sha256>.manifest` from that
+directory into the configured `services.charm-api.path`. Relative source paths
+are resolved by the CLI's working directory. This requires a local file source
+and same-filesystem renames; it does not add an API field or change daemon fetch
+policy. Both source files are checked before moving either. A staging error
+prevents submission; a failed install can be submitted again after staging.
+
 ## Current hook adapter and service contracts
 
 The overlord constructs `legacy.Runtime` behind `Runtime.RunHook`. Each

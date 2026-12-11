@@ -7,6 +7,7 @@
 *.dll
 *.so
 *.dylib
+/bin/
 
 # Test binary, built with `go test -c`
 *.test
@@ -32,6 +33,7 @@ go.work.sum
 # .vscode/
 state.json
 example/charms/*
+/example/.runtime/
 
 # Spread server reuse metadata and generated Python bytecode.
 .spread-reuse.*

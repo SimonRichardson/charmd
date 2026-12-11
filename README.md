@@ -15,6 +15,28 @@ See [DESIGN.md](DESIGN.md) for the architecture and persistence model,
 [PLAN.md](PLAN.md) for goals and milestones, and [AGENTS.md](AGENTS.md) for
 development rules.
 
+## Build and run locally
+
+With Go 1.27 or newer and Make installed, build from the repository root:
+
+```bash
+make build
+```
+
+The binary is written to `bin/charmd`. Start a local daemon with file-backed
+services using:
+
+```bash
+cd example
+./run.sh
+```
+
+The launcher builds the binary and initializes missing configuration in
+`example/.runtime/`. Follow the [example walkthrough](example/README.md) to
+download, install, and inspect a charm from another terminal.
+
+## Configuration and lifecycle
+
 Set `$CHARMD` to the runtime directory. Charmd reads its configuration from
 `$CHARMD/config.yaml`, stores its checkpoint in `$CHARMD/state.json`, and
 listens on `$CHARMD/charmd.sock`. When unset, `/var/lib/charmd/default` is
@@ -113,6 +135,18 @@ example/download-juju-charm.sh juju-qa-test
 It takes the charm name as its only argument, runs `juju download`, calculates
 the archive SHA-256, and publishes `<sha256>` with `<sha256>.manifest` beside
 it in the current directory.
+
+To stage files downloaded into another directory, use:
+
+```bash
+charmd install --dir ./example <sha256>
+# Short form: charmd install -d ./example <sha256>
+```
+
+The CLI moves both `<sha256>` and `<sha256>.manifest` into the local
+`services.charm-api.path` from `$CHARMD/config.yaml`, then sends the usual install
+request. Both files must exist, and the move requires the same filesystem. Omit
+the flag when the files are already in the configured source directory.
 
 Charm installation is asynchronous. `POST /v1/charms` accepts:
 
@@ -217,7 +251,7 @@ The CLI uses Pebble-style command names and table layouts:
 ```text
 charmd changes
 charmd tasks <change-id>
-charmd install <sha256>
+charmd install [--dir directory] <sha256>
 charmd upgrade <sha256> <new-sha256>
 charmd stop <sha256>
 charmd remove <sha256>

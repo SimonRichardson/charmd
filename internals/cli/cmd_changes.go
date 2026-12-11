@@ -15,7 +15,7 @@ import (
 )
 
 const changesUsage = "usage: charmd changes\n       charmd tasks <change-id>\n" +
-	"       charmd install <sha256>\n" +
+	"       charmd install [--dir directory] <sha256>\n" +
 	"       charmd stop <sha256>\n" +
 	"       charmd remove <sha256>\n" +
 	"       charmd upgrade <sha256> <new-sha256>\n" +

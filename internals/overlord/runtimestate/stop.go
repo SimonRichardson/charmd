@@ -49,6 +49,11 @@ func (m *Manager) StopCharm(checksum string) (*state.Change, error) {
 		}
 		return task.Change(), nil
 	}
+	if pending, err := Upgrading(install); err != nil {
+		return nil, err
+	} else if pending {
+		return nil, fmt.Errorf("charm %q has an outstanding upgrade", checksum)
+	}
 	change := m.state.NewChange("stop-charm", fmt.Sprintf("Stop charm %q", checksum))
 	hook := HookTask(m.state, install, "stop")
 	change.AddTask(hook)
@@ -77,6 +82,10 @@ func (m *Manager) prepareLifecycleHook(task *state.Task, input invocation) (invo
 		return input, err
 	}
 	current, err := m.readLifecycle(id)
+	if err != nil {
+		return input, err
+	}
+	input.Dir, err = ActiveDirectory(task, input.Dir)
 	if err != nil {
 		return input, err
 	}

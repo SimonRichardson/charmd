@@ -65,12 +65,14 @@ func (m *Manager) Ensure() error {
 			delete(events, checksum)
 			continue
 		}
+		if upgrading, err := runtimestate.Upgrading(install); err != nil {
+			return err
+		} else if upgrading {
+			continue // Preserve notification counts until upgrade's config succeeds.
+		}
 		for range count {
 			change := m.state.NewChange("change-config", fmt.Sprintf("Apply config for charm %q", checksum))
-			fetch := m.state.NewTask(FetchConfigTask, "Fetch charm configuration")
-			fetch.Set("charm-sha256", checksum)
-			fetch.Set("install-task", install.ID())
-			fetch.WaitFor(install)
+			fetch := FetchTask(m.state, install, install.ID(), checksum)
 			hook := runtimestate.HookTask(m.state, fetch, "config-changed")
 			change.AddTask(fetch)
 			change.AddTask(hook)
@@ -80,6 +82,16 @@ func (m *Manager) Ensure() error {
 	}
 	m.state.Set(pendingEventsKey, events)
 	return nil
+}
+
+// FetchTask constructs bounded configuration work for ordinary and upgrade hooks.
+// The caller holds state. Service identity remains the original installation selector.
+func FetchTask(st *state.State, previous *state.Task, installID, checksum string) *state.Task {
+	fetch := st.NewTask(FetchConfigTask, "Fetch charm configuration")
+	fetch.Set("charm-sha256", checksum)
+	fetch.Set("install-task", installID)
+	fetch.WaitFor(previous)
+	return fetch
 }
 
 // fetchConfig performs network I/O without the state lock, then records a stable
@@ -99,6 +111,9 @@ func (m *Manager) fetchConfig(task *state.Task, tomb *tomb.Tomb) error {
 		} else {
 			err = install.Get("charm-install-path", &dir)
 		}
+	}
+	if err == nil {
+		dir, err = runtimestate.ActiveDirectory(task, dir)
 	}
 	// Queued fetches finish without service I/O once teardown owns the instance.
 	// The dependent hook still passes through the durable skip journal.

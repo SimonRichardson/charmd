@@ -24,7 +24,7 @@ extends from activation until removal.
 
 The current implementation installs archives and runs a local legacy hook
 adapter, including configuration/leadership notifications, startup ordering,
-periodic update-status, explicit stop/remove, and durable hook recovery. It still launches
+periodic update-status, explicit stop/remove, local upgrades, and durable hook recovery. It still launches
 a subprocess per hook. Do not confuse that prototype with a resident charm runtime,
 the existing Juju uniter, or completed controller integration.
 
@@ -56,7 +56,7 @@ the existing Juju uniter, or completed controller integration.
   protocol details. Put controller integration behind explicit interfaces.
 - Keep SHA-addressed artifacts separate from unit identity, mutable instance
   data, active charm selection, and process identity.
-- The current checksum-keyed service state, artifact-local hook execution, and
+- The current checksum-keyed service state, initially artifact-local hook execution, and
   global hook serialization are prototype constraints. Do not turn them into
   assumptions of the resident instance model. `Runtime.RunHook` describes the
   current adapter, not an established resident-process protocol.

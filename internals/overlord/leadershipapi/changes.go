@@ -30,7 +30,7 @@ func (m *Manager) completed(task *state.Task, _, status state.Status) {
 // blocked prioritizes outstanding leadership work, while never blocking installation.
 // Failed election changes deliberately block ordinary hooks until resolved.
 func (m *Manager) blocked(task *state.Task, _ []*state.Task) bool {
-	if task.Kind() != runtimestate.RunHookTask || runtimestate.HookExecuted(task) {
+	if task.Kind() != runtimestate.RunHookTask || runtimestate.HookExecuted(task) || runtimestate.InUpgrade(task) {
 		return false
 	}
 	var name, checksum string
@@ -94,6 +94,11 @@ func (m *Manager) reconcile(checksum string, install *state.Task) error {
 		return err
 	}
 	if stopping {
+		return nil
+	}
+	if upgrading, err := runtimestate.Upgrading(install); err != nil {
+		return err
+	} else if upgrading {
 		return nil
 	}
 	var leader, accepted bool

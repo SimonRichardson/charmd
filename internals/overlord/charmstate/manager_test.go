@@ -9,7 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -39,9 +39,8 @@ func (suite *managerSuite) TestNewManager(c *tc.C) {
 	r := state.NewTaskRunner(st)
 	c.Check(NewManager(st, r, newCharmAPI(), c.MkDir()), tc.NotNil)
 	got := r.KnownTaskKinds()
-	knownKinds := reflect.DeepEqual(got, []string{FetchCharmTask, InstallCharmTask}) ||
-		reflect.DeepEqual(got, []string{InstallCharmTask, FetchCharmTask})
-	c.Check(knownKinds, tc.Equals, true)
+	sort.Strings(got)
+	c.Check(got, tc.DeepEquals, []string{FetchCharmTask, InstallCharmTask, runtimestate.PrepareUpgradeTask})
 }
 
 func (suite *managerSuite) TestInstallCreatesDependentTasks(c *tc.C) {

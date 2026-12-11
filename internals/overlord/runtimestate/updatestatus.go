@@ -94,8 +94,12 @@ func (m *Manager) commitStatus(task *state.Task) {
 
 // latestInstalls resolves the prototype's checksum identity under the state lock.
 func (m *Manager) latestInstalls() map[string]*state.Task {
+	return latestInstalls(m.state)
+}
+
+func latestInstalls(st *state.State) map[string]*state.Task {
 	installs := make(map[string]*state.Task)
-	for _, task := range m.state.Tasks() {
+	for _, task := range st.Tasks() {
 		var name, checksum string
 		if task.Kind() != RunHookTask || task.Status() != state.DoneStatus ||
 			task.Get("hook-name", &name) != nil || name != "install" ||
@@ -152,6 +156,11 @@ func (m *Manager) Ensure() error {
 			return err
 		}
 		if current.StopRequested || !current.Started {
+			continue
+		}
+		if pending, err := Upgrading(install); err != nil {
+			return err
+		} else if pending {
 			continue
 		}
 		timer := m.timerFor(install.ID())

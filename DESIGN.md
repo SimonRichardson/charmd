@@ -14,7 +14,7 @@ use changes and tasks; ongoing charm-process supervision belongs to managers.
 
 The current implementation obtains, verifies, and unpacks SHA-256-addressed
 archives, then runs a local legacy hook adapter. It supports install,
-configuration, leadership, startup, periodic status, and explicit stop/remove hooks with
+configuration, leadership, startup, periodic status, explicit stop/remove, and upgrade hooks with
 durable recovery. Each hook still executes as a separate subprocess; this is not resident
 charm execution or the existing Juju uniter. Resident supervision and Juju
 agent/controller integration are not implemented yet.
@@ -195,6 +195,7 @@ charmd.sock           daemon's HTTP socket
 state.json            persistent state checkpoint
 charms/<sha256>.charm  fetched archive
 charms/<sha256>/       unpacked installation
+instances/<install-task>/revisions/<deployment-task>/charm/  private upgraded working tree
 ```
 
 Configuration requires all three services: `charm-api`, `config-api`, and
@@ -298,7 +299,7 @@ invocation receives a fresh context, configuration defaults overlaid with a
 service snapshot, and a fixed leadership snapshot. Hook discovery prefers an
 executable `dispatch` over `hooks/<name>`; a missing handler is a successful
 no-op. Supported hook names are `install`, `config-changed`, `leader-elected`,
-`start`, `update-status`, `stop`, and `remove`.
+`start`, `update-status`, `stop`, `remove`, and `upgrade-charm`.
 
 For each handled hook, the adapter creates temporary tool symlinks and an
 invocation-scoped hookd Unix socket. Tools support `config-get`, `is-leader`,
@@ -309,8 +310,9 @@ returns. There is no long-lived charm session or resident event protocol yet.
 
 All hooks are serialized globally. Service state is keyed by artifact checksum;
 notifications target the latest successful installation of that checksum.
-Startup state is keyed by the install-hook task identity. Hooks run in the
-unpacked artifact directory with synthetic local unit/model environment values.
+Startup state is keyed by the install-hook task identity. Hooks initially run in
+the unpacked artifact directory, and after upgrade in its private active revision,
+with synthetic local unit/model environment values.
 These are prototype constraints, not the target unit/instance identity model.
 
 ### Configuration
@@ -503,6 +505,60 @@ journaling rather than Pebble's resident service state machine; no source is cop
   requests neither stop nor remove. Relations, storage, controller acknowledgement,
   resident supervision, and physical artifact cleanup are outside this slice.
 
+### Explicit upgrade (local adapter contract)
+
+This additional local development/test slice provides
+`charmd upgrade <sha256> <new-sha256>` and the corresponding client/API operation.
+The first checksum continues to select the latest successful **original
+installation**, including after upgrades. Configuration and leadership services
+retain that selector. The install-hook task remains the lifecycle identity;
+active artifact checksum and working directory are separate durable fields. This
+is a compatibility boundary for the local prototype, not the resident unit model.
+Future relation operations will be API-driven, without relation CLI commands.
+
+The inspected Juju reference is `3010e1d6739f0d9664da17a6c92f9a2b3a4e690b`:
+`internal/worker/uniter/operation/deploy.go`, `operation/runhook.go`, and
+`charm/manifest_deployer.go`. Deployment precedes `upgrade-charm`; successful
+upgrade-hook commit queues `config-changed` without clearing installed/started
+flags or repeating install/start. The manifest deployer overwrites packaged files
+and removes obsolete packaged paths. Pebble's `servstate/request.go` at
+`075b2c47ba39f157030188b0757829ac377e1ab9` supplies the bounded, dependency-ordered
+task composition pattern. No source is copied.
+
+- Require a successfully started, idle installation without teardown intent or
+  unresolved work. Reject invalid/same-active targets and conflicting requests
+  without creating work. There is no forced upgrade, rollback, or hook resolution.
+- Atomically reserve the installation and record one change per requested target.
+  Repeated requests for that target return the original change, including after
+  failure, abort, completion, or restart; they do not retry hooks or select an old
+  revision again. Another target, stop, and reinstall of that selector are rejected
+  while the upgrade is outstanding. Notifications remain buffered; automatic
+  config/election/status work resumes only after the follow-up config task succeeds.
+- Use bounded tasks: fetch archive -> prepare/activate revision -> fetch config ->
+  upgrade-charm -> fetch config -> config-changed. Both config fetches use the
+  installation's existing service selector; new charm defaults come from the new
+  revision. Each hook reads fresh authority without inserting an election between
+  the two upgrade hooks. Subsequent reconciliation handles leadership changes.
+- Prepare a private revision under
+  `instances/<install-task>/revisions/<deployment-task>/charm`, outside the artifact
+  cache. Extract verified new bytes, retain untracked charm-written files and
+  symlinks without following them, omit obsolete packaged files, and let new
+  packaged paths win collisions. Empty obsolete directories are not copied.
+  Unlike Juju's explicit-directory manifest deletion, untracked data beneath an
+  obsolete packaged directory is retained. Untracked special files fail
+  preparation. The original directory and cached archives are retained.
+- Publish the prepared revision atomically before checkpointing its active path
+  and checksum. An interrupted preparation can reconcile its task-owned published
+  directory without re-copying mutable data. Hooks/deployment are serialized by
+  the shared runner; external filesystem work takes place outside the state lock.
+  Filesystem publication and the state checkpoint are separate recovery boundaries.
+- Keep the new revision active if a subsequent hook fails; do not silently revert
+  it. Outstanding upgrade intent fences ordinary work and teardown after failure
+  or abort. Existing queued/pending/done/committed recovery and adapter-specific
+  recognized-cancellation policy apply. Known success recovers commit-only and
+  uncertain execution is not automatically replayed. Upgrade does not impose
+  stop/remove workload statuses or create another startup lifecycle.
+
 ## State, scheduling, and recovery
 
 The overlord owns one `State`. Callers must hold its lock while reading or
@@ -553,7 +609,7 @@ The daemon exposes:
 
 | Endpoint | Operations |
 | --- | --- |
-| `/v1/charms` | Submit an asynchronous install, stop, or remove. |
+| `/v1/charms` | Submit an asynchronous install, upgrade, stop, or remove. |
 | `/v1/changes` | List changes, filtered by readiness. |
 | `/v1/changes/{id}` | Inspect or abort a change. |
 | `/v1/changes/{id}/wait` | Wait for a terminal outcome, optionally with a timeout. |
@@ -574,9 +630,10 @@ per-user checks; access to the local socket is their access boundary.
 ## Current scope and next milestones
 
 The implemented local lifecycle includes archive installation, install/config/
-leadership/start/update-status/stop/remove hooks, and hook recovery. Resident charm execution,
+leadership/start/update-status/stop/remove/upgrade-charm hooks, local artifact upgrades,
+and hook recovery. Resident charm execution,
 real Juju controller integration, a resident event protocol, relations,
-upgrade/resident-removal operations, and selection of an active charm are not implemented.
+resident upgrade/removal operations and resident activation are not implemented.
 There is also no instance inventory API.
 
 Go tests cover the service clients, managers, adapter, startup gates, and

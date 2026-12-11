@@ -33,6 +33,14 @@ queued/executed/committed recovery, repeated requests, and terminal quiescence
 across restarts and service notifications. Archive and unpacked directory retention
 are also checked.
 
+Run `spread -v tests/spread/upgrade` for upgrade-charm followed by config-changed
+on a new private revision, with dispatch/standalone/missing handlers, new config
+defaults, preserved mutable data, unchanged startup identity, conflicting requests,
+failure, cancellation/interruption, and queued/executed/committed recovery for both
+hooks. Fourteen five-second variants also check buffered notifications, deferred
+leadership elections, and subsequent configuration and stop/remove on the active
+revision. The original checksum remains the installation's service/CLI selector.
+
 Spread builds the current charmd source into a static Linux binary on the host
 and runs it in an isolated Ubuntu 24.04 container of the same architecture.
 Guests need Python 3, which is included in the Ubuntu image. No charm download
@@ -63,6 +71,8 @@ hook histories and terminal change statuses, including:
   intent across restart, and setting maintenance before and after the stop hook.
 - Explicit remove requiring completed stop, recording terminal removal, and setting
   terminated status only after success without replaying uncertain hooks.
+- Explicit upgrade changing active code, retaining data and lifecycle identity,
+  and running upgrade-charm then config-changed without repeating install/start.
 
 A shared nonblocking file lock detects overlapping hooks. Gate files let the
 leadership scenario queue work while a hook is demonstrably running. Polls have

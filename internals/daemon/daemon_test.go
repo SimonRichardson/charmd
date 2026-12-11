@@ -100,6 +100,8 @@ func (s *daemonSuite) TestPostCharmsRejectsInvalidRequest(c *tc.C) {
 		`{"action":"remove","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,
 		`{"action":"install","sha256":"bad"}`,
 		`{"action":"stop","sha256":"bad"}`,
+		`{"action":"upgrade","sha256":"bad","new-sha256":"bad"}`,
+		`{"action":"upgrade","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,
 		`{"action":"stop","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,
 	} {
 		recorder := httptest.NewRecorder()
@@ -199,6 +201,66 @@ func (s *daemonSuite) testPostCharmsTeardown(c *tc.C, action string) {
 	stopping, err := runtimestate.Stopping(install)
 	c.Assert(err, tc.IsNil)
 	c.Check(stopping, tc.Equals, true)
+}
+
+func (*daemonSuite) TestPostCharmsUpgradeRequiresStartupAndIsIdempotent(c *tc.C) {
+	o := newOverlord(c)
+	defer o.Stop()
+	st := o.State()
+	checksum, target := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	st.Lock()
+	unpack := st.NewTask("unpack", "Unpacked charm")
+	unpack.Set("charm-install-path", "/charm")
+	unpack.Set("charm-sha256", checksum)
+	unpack.SetStatus(state.DoneStatus)
+	install := runtimestate.InstallTask(st, unpack)
+	install.Set("charm-install-path", "/charm")
+	st.NewChange("install", "Installed charm").AddTask(install)
+	install.SetStatus(state.DoneStatus)
+	st.Unlock()
+	d := New(o)
+	post := func() *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		d.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/charms", strings.NewReader(
+			`{"action":"upgrade","sha256":"`+checksum+`","new-sha256":"`+target+`"}`)))
+		return recorder
+	}
+	rejected := post()
+	c.Check(rejected.Code, tc.Equals, http.StatusBadRequest)
+	c.Check(strings.Contains(rejected.Body.String(), "must be started successfully"), tc.Equals, true)
+	st.Lock()
+	c.Check(st.Changes(), tc.HasLen, 1)
+	start := runtimestate.HookTask(st, install, "start")
+	st.NewChange("start", "Started charm").AddTask(start)
+	start.SetStatus(state.DoneStatus)
+	st.Set("charm-lifecycle-"+install.ID(), map[string]any{
+		"installed": true, "started": true, "start-task": start.ID(),
+	})
+	st.Unlock()
+	var changeID string
+	for range 2 {
+		accepted := post()
+		c.Assert(accepted.Code, tc.Equals, http.StatusAccepted)
+		var response struct{ Change string }
+		c.Assert(json.NewDecoder(accepted.Body).Decode(&response), tc.IsNil)
+		if changeID == "" {
+			changeID = response.Change
+		}
+		c.Check(response.Change, tc.Equals, changeID)
+	}
+	st.Lock()
+	defer st.Unlock()
+	c.Check(st.Changes(), tc.HasLen, 3)
+	change := st.Change(changeID)
+	c.Check(change.Kind(), tc.Equals, "upgrade-charm")
+	c.Assert(change.Tasks(), tc.HasLen, 6)
+	c.Check(change.CheckTaskDependencies(), tc.IsNil)
+	var sha string
+	c.Assert(change.Tasks()[0].Get("charm-sha256", &sha), tc.IsNil)
+	c.Check(sha, tc.Equals, target)
+	upgrading, err := runtimestate.Upgrading(install)
+	c.Assert(err, tc.IsNil)
+	c.Check(upgrading, tc.Equals, true)
 }
 
 func newOverlord(c *tc.C) *overlord.Overlord {

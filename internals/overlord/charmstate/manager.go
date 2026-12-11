@@ -61,6 +61,7 @@ func NewManager(
 	m := &Manager{state: s, runner: r, charmAPI: charmAPI, charmDir: charmDir}
 	r.AddHandler(FetchCharmTask, m.fetchCharm, nil)
 	r.AddHandler(InstallCharmTask, m.installCharm, nil)
+	r.AddHandler(runtimestate.PrepareUpgradeTask, m.prepareUpgrade, nil)
 	return m
 }
 
@@ -76,6 +77,18 @@ func (m *Manager) Install(checksum string) (*state.Change, error) {
 
 	m.state.Lock()
 	defer m.state.Unlock()
+	for _, task := range m.state.Tasks() {
+		var sha, name string
+		if task.Get(charmSHA256Key, &sha) != nil || sha != checksum ||
+			task.Get("hook-name", &name) != nil || name != "install" {
+			continue
+		}
+		if pending, err := runtimestate.Upgrading(task); err != nil {
+			return nil, err
+		} else if pending {
+			return nil, fmt.Errorf("charm %q has an outstanding upgrade", checksum)
+		}
+	}
 
 	change := m.state.NewChange("install-charm", fmt.Sprintf("Install charm %q", checksum))
 	fetch := m.state.NewTask(FetchCharmTask, fmt.Sprintf("Fetch charm %q", checksum))

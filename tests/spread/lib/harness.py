@@ -25,7 +25,7 @@ class Daemon:
     """Own an isolated daemon, local APIs, charm archive, and hook event history."""
 
     def __init__(self, leader=False, dispatch=True, fail_install=False,
-                 update_status_interval=None, controlled_clock=False):
+                 update_status_interval=None, controlled_clock=False, revision=None):
         """Create the complete fixture before any watchers are started."""
         self.root = Path("/var/tmp/charmd-spread")
         self.root.mkdir()
@@ -42,8 +42,11 @@ class Daemon:
         with zipfile.ZipFile(archive, "w") as charm:
             charm.writestr("metadata.yaml", "name: spread-test\n")
             charm.writestr("config.yaml", "options:\n  status:\n    type: string\n    default: world\n")
+            if revision is not None:
+                charm.writestr("revision", revision)
+                charm.writestr("old-only", "obsolete package content")
             scripts = ["dispatch"] if dispatch else ["hooks/" + hook for hook in
-                       ("install", "leader-elected", "config-changed", "start", "update-status", "stop", "remove")]
+                       ("install", "leader-elected", "config-changed", "start", "update-status", "stop", "remove", "upgrade-charm")]
             for name in scripts:
                 info = zipfile.ZipInfo(name)
                 info.external_attr = 0o100755 << 16
@@ -159,6 +162,12 @@ class Daemon:
     def remove_charm(self):
         """Request removal after explicit stop has completed successfully."""
         output = subprocess.check_output([self.binary, "remove", self.checksum],
+            env={**os.environ, "CHARMD": str(self.root)}, text=True)
+        return output.split()[1]
+
+    def upgrade_charm(self, target):
+        """Upgrade the original installation selector to a new archive through the CLI."""
+        output = subprocess.check_output([self.binary, "upgrade", self.checksum, target],
             env={**os.environ, "CHARMD": str(self.root)}, text=True)
         return output.split()[1]
 

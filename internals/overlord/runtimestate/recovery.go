@@ -20,16 +20,22 @@ func (m *Manager) recoverLegacyTasks() {
 // blocked excludes concurrent hooks globally and gates a charm after a hook error.
 // Commit-only recovery is allowed through error gates because it cannot execute code.
 func (m *Manager) blocked(task *state.Task, running []*state.Task) bool {
-	if task.Kind() != RunHookTask {
+	if task.Kind() != RunHookTask && task.Kind() != PrepareUpgradeTask {
 		return false
 	}
 	for _, other := range running {
-		if other.Kind() == RunHookTask {
+		if other.Kind() == RunHookTask || other.Kind() == PrepareUpgradeTask {
 			return true
 		}
 	}
+	if task.Kind() == PrepareUpgradeTask {
+		return false
+	}
 	if HookExecuted(task) {
 		return false
+	}
+	if pending, err := Upgrading(task); err == nil && pending && !InUpgrade(task) {
+		return true
 	}
 	if m.stopWaiting(task) {
 		return true

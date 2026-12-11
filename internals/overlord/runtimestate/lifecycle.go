@@ -10,16 +10,22 @@ import (
 // lifecycle records startup and periodic hook progress independently of transient
 // config notifications and task-runner status. Each installation owns its lifecycle.
 type lifecycle struct {
-	Installed        bool   `json:"installed"`
-	Started          bool   `json:"started"`
-	StartTask        string `json:"start-task,omitempty"`
-	UpdateStatusTask string `json:"update-status-task,omitempty"`
-	StopRequested    bool   `json:"stop-requested,omitempty"`
-	StopTask         string `json:"stop-task,omitempty"`
-	Stopped          bool   `json:"stopped,omitempty"`
-	RemoveRequested  bool   `json:"remove-requested,omitempty"`
-	RemoveTask       string `json:"remove-task,omitempty"`
-	Removed          bool   `json:"removed,omitempty"`
+	Installed         bool              `json:"installed"`
+	Started           bool              `json:"started"`
+	StartTask         string            `json:"start-task,omitempty"`
+	UpdateStatusTask  string            `json:"update-status-task,omitempty"`
+	StopRequested     bool              `json:"stop-requested,omitempty"`
+	StopTask          string            `json:"stop-task,omitempty"`
+	Stopped           bool              `json:"stopped,omitempty"`
+	RemoveRequested   bool              `json:"remove-requested,omitempty"`
+	RemoveTask        string            `json:"remove-task,omitempty"`
+	Removed           bool              `json:"removed,omitempty"`
+	ActiveSHA256      string            `json:"active-sha256,omitempty"`
+	ActiveDir         string            `json:"active-dir,omitempty"`
+	UpgradeChange     string            `json:"upgrade-change,omitempty"`
+	UpgradeTask       string            `json:"upgrade-task,omitempty"`
+	UpgradeConfigTask string            `json:"upgrade-config-task,omitempty"`
+	UpgradeChanges    map[string]string `json:"upgrade-changes,omitempty"`
 }
 
 // installationID follows older dependency chains when an explicit identity is absent.
@@ -46,8 +52,12 @@ func installationID(task *state.Task) (string, error) {
 
 // readLifecycle loads the installation's durable startup state under the state lock.
 func (m *Manager) readLifecycle(id string) (lifecycle, error) {
+	return readLifecycle(m.state, id)
+}
+
+func readLifecycle(st *state.State, id string) (lifecycle, error) {
 	var current lifecycle
-	err := m.state.Get("charm-lifecycle-"+id, &current)
+	err := st.Get("charm-lifecycle-"+id, &current)
 	if errors.Is(err, state.ErrNoState) {
 		err = nil
 	}

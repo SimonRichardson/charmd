@@ -25,7 +25,7 @@ type Runtime struct {
 // RunHook prepares an invocation context and delegates hook execution to its runner.
 func (r *Runtime) RunHook(ctx context.Context, hook charmRuntime.Hook) (charmRuntime.Result, error) {
 	switch hook.Name {
-	case "install", "config-changed", "leader-elected", "start", "update-status", "stop", "remove":
+	case "install", "config-changed", "leader-elected", "start", "update-status", "stop", "remove", "upgrade-charm":
 	default:
 		return charmRuntime.Result{}, fmt.Errorf("unsupported legacy hook %q", hook.Name)
 	}

@@ -47,7 +47,7 @@ The repository already provides:
   dependent `fetch-charm` and `install-charm` tasks.
 - A hook-oriented `Runtime.RunHook` interface and an in-tree legacy adapter,
   currently selected by the overlord, that executes `install`, `leader-elected`,
-  `config-changed`, `start`, `update-status`, `stop`, and `remove` in separate
+  `config-changed`, `start`, `update-status`, `stop`, `remove`, and `upgrade-charm` in separate
   subprocesses.
 - Per-invocation hook tools for configuration, leadership, logging, and status,
   with configuration/leadership snapshots and locally persisted hook results.
@@ -65,11 +65,12 @@ local hook-execution prototype, not the resident runtime or the existing Juju un
 There is no runtime selector in the current overlord, resident charm supervision,
 or Juju unit-agent/controller integration.
 
-The prototype addresses configuration and leadership by archive checksum,
-executes in the unpacked artifact directory, and serializes all hooks globally.
+The prototype addresses configuration and leadership by original archive checksum,
+executes initially in the unpacked artifact directory and after local upgrade in
+a private revision directory, and serializes all hooks globally.
 Its installation-task identity and startup journal are useful recovery work,
-but do not yet provide independent unit/instance identities or mutable data
-directories. Each configuration notification produces a change; reconnect and
+but do not yet provide independent unit identities or a resident mutable-data
+model. Each configuration notification produces a change; reconnect and
 duplicate semantics for the target controller protocol remain to be designed.
 
 These additions provide reusable patterns and test coverage, not evidence that
@@ -165,6 +166,26 @@ local contract is in `DESIGN.md`.
 service notifications, and daemon restarts cannot replay completed remove or
 resurrect ordinary work. Uncertain execution is not automatically replayed.
 Artifact/directory deletion and controller unit removal are separate work.
+
+### Local adapter slice: explicit upgrade
+
+Add `charmd upgrade <sha256> <new-sha256>` and equivalent client/API support under
+the local contract in `DESIGN.md`. This is a bounded adapter extension, not resident
+upgrade support. Future relation operations are API-driven, without a relation CLI.
+
+- [x] Preserve installation lifecycle identity while recording active artifact and
+  private revision directory separately; preserve untracked charm data.
+- [x] Reserve upgrades atomically, serialize conflicting transitions, and buffer
+  ordinary notifications until upgrade and follow-up configuration succeed.
+- [x] Fetch/activate the new revision, run upgrade-charm then config-changed, and
+  preserve startup flags without repeating install/start.
+- [x] Verify CLI/API, repeated targets, failure/abort, cancellation/interruption,
+  filesystem publication recovery, and every durable hook phase in Go and Spread.
+
+**Acceptance:** An already-started local charm upgrades to new archive content and
+processes later hooks there with preserved data. Completed hooks do not replay on
+restart; uncertain hooks and failed transitions remain fenced. Stop/remove act on
+the active revision after successful upgrade. Old revisions and archives remain.
 
 ### 1. Establish the Juju and Pebble baselines
 

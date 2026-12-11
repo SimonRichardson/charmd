@@ -7,7 +7,7 @@ The goal is a Pebble-aligned persistent charm runtime for Juju 4.1, retaining
 the existing uniter as the legacy path. Resident charm execution is planned;
 the current implementation installs archives and runs a local legacy hook
 adapter with config/leadership notifications, startup ordering, periodic
-`update-status`, explicit stop and remove, and recovery.
+`update-status`, explicit stop/remove and upgrades, and recovery.
 That adapter launches a subprocess per hook and is distinct from the existing
 Juju uniter.
 
@@ -187,12 +187,36 @@ service notifications cannot resume ordinary hooks. Archives, unpacked files,
 and history are retained. See
 [DESIGN.md](DESIGN.md#explicit-remove-local-adapter-contract).
 
+Upgrade an idle, successfully started installation with
+`charmd upgrade <sha256> <new-sha256>`, or post this to `/v1/charms`:
+
+```json
+{"action":"upgrade","sha256":"<original-installation-sha256>","new-sha256":"<new-archive-sha256>"}
+```
+
+The returned change fetches the new archive, prepares and activates a private
+revision directory, and runs `upgrade-charm` followed by `config-changed`. It keeps
+the original installation's identity and started state; install/start do not run
+again. Untracked charm-written files are preserved, while new packaged files
+replace old content and obsolete packaged files are omitted.
+
+**Continue using the original checksum** for configuration, leadership, further
+upgrades, stop, and remove. The active artifact is recorded separately. Repeating
+a target returns its original change, including after failure or restart; it does
+not retry a hook or roll back to an old revision. An outstanding/failed upgrade
+fences conflicting lifecycle requests and buffers ordinary notifications. The new
+revision remains active after hook failure. See
+[DESIGN.md](DESIGN.md#explicit-upgrade-local-adapter-contract) for recovery and the
+local-adapter scope. Future relation operations will use the API, without a
+relation CLI.
+
 The CLI uses Pebble-style command names and table layouts:
 
 ```text
 charmd changes
 charmd tasks <change-id>
 charmd install <sha256>
+charmd upgrade <sha256> <new-sha256>
 charmd stop <sha256>
 charmd remove <sha256>
 charmd notices [--type TYPE] [--key KEY] [--timeout DURATION]

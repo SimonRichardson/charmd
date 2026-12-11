@@ -1,0 +1,5 @@
+summary: Upgrade preserves data and lifecycle while changing active charm code
+variants: [dispatch, standalone, missing, failure, config-failure, canceled, interrupted, config-interrupted, queued, executed, committed, config-executed, config-committed, leadership, renamed]
+kill-timeout: 5s
+execute: |
+  python3 scenario.py "$SPREAD_VARIANT"

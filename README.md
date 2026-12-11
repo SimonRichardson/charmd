@@ -192,6 +192,26 @@ unstarted work, uncertain execution, and known success awaiting local commit;
 uncertain hooks enter an error state rather than being blindly replayed. This
 local commit is not a Juju controller acknowledgement.
 
+## Continuous integration
+
+GitHub Actions runs [Go unit tests](.github/workflows/unit-tests.yaml), the
+[Spread lifecycle suite](.github/workflows/spread.yaml), and
+[govulncheck](.github/workflows/govulncheck.yaml) on pull requests and pushes.
+All workflows also support manual runs; the vulnerability scan additionally runs
+every Monday at 06:23 UTC to detect newly published advisories.
+
+All workflows select the latest Go patch release for the version in `go.mod`.
+Action revisions and tool versions are pinned in the workflows. The unit-test job
+runs `go test -race -count=1 ./...`, enabling race detection and bypassing cached
+test results. The Spread job
+configures LXD on an Ubuntu 24.04 runner and executes all LXD scenarios. The
+vulnerability job runs `govulncheck ./...` and fails on reachable vulnerabilities.
+To run the same scanner locally with an up-to-date Go toolchain:
+
+```bash
+go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+```
+
 ## Lifecycle integration tests
 
 See [tests/spread/README.md](tests/spread/README.md) for the LXD-backed legacy

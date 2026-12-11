@@ -5,6 +5,13 @@ installation available on the host. Use `spread -list` to list scenarios, or
 `spread -v tests/spread/initial-leader` to run one scenario. For scheduling
 regressions, use `spread -repeat 5`.
 
+The [Spread GitHub Actions workflow](../../.github/workflows/spread.yaml) installs
+the pinned Spread version, configures LXD 5.21/stable on an Ubuntu 24.04 runner,
+and runs `spread -v lxd:` on pull requests, pushes, and manual dispatches. Go is
+selected from `go.mod` using the latest patch release. The LXD setup action grants
+the runner socket access and configures the bridge firewall rules required for
+containers on GitHub-hosted runners.
+
 Run `spread -v tests/spread/update-status` for periodic status hooks through
 dispatch and standalone entry points, including failure, cancellation, interruption,
 ordinary-work priority and tick consumption, unprepared-tick loss on restart,

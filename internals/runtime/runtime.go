@@ -11,6 +11,9 @@ import (
 type Hook struct {
 	CharmDir string
 	Name     string
+	// UnitName is the installation's stable hook identity when supplied. The local
+	// adapter otherwise derives its initial synthetic identity from charm metadata.
+	UnitName string
 	// Config contains the service-provided overrides for this invocation.
 	Config map[string]any
 	// Leader is the immutable leadership snapshot for this invocation.

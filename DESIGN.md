@@ -525,6 +525,31 @@ and removes obsolete packaged paths. Pebble's `servstate/request.go` at
 `075b2c47ba39f157030188b0757829ac377e1ab9` supplies the bounded, dependency-ordered
 task composition pattern. No source is copied.
 
+The upgrade audit also inspected `leadership/resolver.go`, `operation/state.go`,
+`op_callbacks.go`, and `runner/context/context.go` at that Juju revision. Leadership
+acceptance requires `Continue`, so it cannot insert leader-elected between the
+queued upgrade/config hooks. There is no upgrade-specific CommitHook callback.
+Juju obtains hook unit identity from its unit, independently of charm metadata.
+The local adapter retains its synthetic initial `<metadata-name>/0` identity in
+the lifecycle when preparing an upgrade and saves it with subsequent invocation
+inputs. Changing the new charm's metadata name does not change JUJU_UNIT_NAME.
+This does not introduce real controller unit identities or select a resident
+identity protocol.
+Directory-mode comparison includes Juju's `domain/deployment/charm/charmarchive.go`
+and its `github.com/juju/utils/v4/zip` v4.1.0 dependency: implicit parent creation
+retains existing permissions, while explicit directory entries apply packaged
+permissions, independently of archive entry order.
+
+Intentional scope differences remain: Juju's controller selects upgrades and can
+refresh the same revision, upgrade before start, force changes through hook errors,
+and resolve/revert conflicts. This API requires a started, idle installation and
+returns an existing change for repeated targets. Juju deploys in-place; the local
+adapter publishes private revisions and retains more untracked data beneath old
+packaged directories. Existing local archive restrictions (including rejecting
+packaged symlinks and requiring executable handlers rather than repairing hook
+permissions) remain separate adapter compatibility limits. These are not claims
+of complete Juju charm deployment compatibility.
+
 - Require a successfully started, idle installation without teardown intent or
   unresolved work. Reject invalid/same-active targets and conflicting requests
   without creating work. There is no forced upgrade, rollback, or hook resolution.
@@ -544,6 +569,8 @@ task composition pattern. No source is copied.
   cache. Extract verified new bytes, retain untracked charm-written files and
   symlinks without following them, omit obsolete packaged files, and let new
   packaged paths win collisions. Empty obsolete directories are not copied.
+  Retained directory permissions are preserved unless the new archive explicitly
+  supplies that directory, in which case the new packaged permissions apply.
   Unlike Juju's explicit-directory manifest deletion, untracked data beneath an
   obsolete packaged directory is retained. Untracked special files fail
   preparation. The original directory and cached archives are retained.

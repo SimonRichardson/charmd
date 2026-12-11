@@ -23,10 +23,11 @@ const (
 
 // invocation retains the inputs needed to finish a hook without querying live APIs.
 type invocation struct {
-	Dir    string         `json:"dir"`
-	Name   string         `json:"name"`
-	Config map[string]any `json:"config"`
-	Leader bool           `json:"leader"`
+	Dir      string         `json:"dir"`
+	Name     string         `json:"name"`
+	Config   map[string]any `json:"config"`
+	Leader   bool           `json:"leader"`
+	UnitName string         `json:"unit-name,omitempty"`
 }
 
 // hookState is checkpointed before execution, after success, and after commit.
@@ -148,7 +149,8 @@ func (m *Manager) executeHook(task *state.Task, tomb *tomb.Tomb) error {
 		output := taskOutput{state: m.state, task: task}
 		progress.Result, err = m.runtime.RunHook(ctx, charmRuntime.Hook{
 			CharmDir: input.Dir, Name: input.Name, Config: input.Config, Leader: input.Leader,
-			Stdout: output, Stderr: output,
+			UnitName: input.UnitName,
+			Stdout:   output, Stderr: output,
 		})
 		if err != nil {
 			// Only recognized cancellation is safe to requeue automatically. An

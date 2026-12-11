@@ -28,13 +28,13 @@ type Context interface {
 // HookContext holds the state visible to hook tools during one invocation.
 // It owns charm data and results, independently of RPC and process execution.
 type HookContext struct {
-	mu     sync.Mutex
-	leader bool
-	id     string
-	name   string
-	config map[string]any
-	status *charmRuntime.Status
-	log    io.Writer
+	mu       sync.Mutex
+	leader   bool
+	id       string
+	unitName string
+	config   map[string]any
+	status   *charmRuntime.Status
+	log      io.Writer
 }
 
 // NewHookContext loads charm metadata and config defaults and allocates a fresh invocation ID.
@@ -60,7 +60,7 @@ func NewHookContext(dir string, log io.Writer) (*HookContext, error) {
 	if _, err := rand.Read(token); err != nil {
 		return nil, err
 	}
-	return &HookContext{id: hex.EncodeToString(token), name: meta.Name, config: config, log: log}, nil
+	return &HookContext{id: hex.EncodeToString(token), unitName: meta.Name + "/0", config: config, log: log}, nil
 }
 
 // ID returns the unique identifier used to authenticate this hook invocation.

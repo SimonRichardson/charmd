@@ -183,6 +183,21 @@ printf '%s' "$JUJU_HOOK_NAME"
 	}
 }
 
+// Unit identity is supplied by the installation, independently of new charm metadata.
+func (*legacySuite) TestStableUnitNameAcrossHooks(c *tc.C) {
+	exe, err := os.Executable()
+	c.Assert(err, tc.IsNil)
+	dir := charm(c, `printf '%s' "$JUJU_UNIT_NAME"`, "dispatch")
+	for _, name := range []string{"upgrade-charm", "config-changed"} {
+		var output bytes.Buffer
+		_, err := (&Runtime{Executable: exe}).RunHook(context.Background(), charmRuntime.Hook{
+			CharmDir: dir, Name: name, UnitName: "original/7", Stdout: &output,
+		})
+		c.Assert(err, tc.IsNil)
+		c.Check(output.String(), tc.Equals, "original/7")
+	}
+}
+
 // Match uniter beforeHook/afterHook: success overrides charm status, failure does not.
 func (*legacySuite) TestStopWorkloadStatus(c *tc.C) {
 	exe, err := os.Executable()

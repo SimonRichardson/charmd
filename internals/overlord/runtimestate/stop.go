@@ -89,6 +89,7 @@ func (m *Manager) prepareLifecycleHook(task *state.Task, input invocation) (invo
 	if err != nil {
 		return input, err
 	}
+	input.UnitName = current.UnitName
 	if input.Name == "stop" {
 		if !current.StopRequested || current.StopTask != task.ID() {
 			return input, fmt.Errorf("stop hook does not belong to the requested teardown")

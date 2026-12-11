@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"gopkg.in/tomb.v2"
+	"gopkg.in/yaml.v3"
 
 	configstate "github.com/SimonRichardson/charmd/internals/overlord/configapi"
 	"github.com/SimonRichardson/charmd/internals/overlord/runtimestate"
@@ -52,13 +54,16 @@ func (m *Manager) Upgrade(checksum, target string) (*state.Change, error) {
 // Neither filesystem I/O nor potentially large data copies hold shared state.
 func (m *Manager) prepareUpgrade(task *state.Task, tomb *tomb.Tomb) error {
 	m.state.Lock()
-	dir, oldChecksum, err := runtimestate.UpgradeSource(task)
-	var target, archive, installID string
+	dir, oldChecksum, unitName, err := runtimestate.UpgradeSource(task)
+	var target, archive, installID, selector string
 	if err == nil {
 		err = task.Get("upgrade-to-sha256", &target)
 	}
 	if err == nil {
 		err = task.Get("hook-install-task", &installID)
+	}
+	if err == nil {
+		err = task.Get(charmSHA256Key, &selector)
 	}
 	if err == nil {
 		dependencies := task.WaitTasks()
@@ -73,6 +78,14 @@ func (m *Manager) prepareUpgrade(task *state.Task, tomb *tomb.Tomb) error {
 		return err
 	}
 	ctx := tomb.Context(context.Background())
+	// Juju's unit name belongs to the unit, not the charm being deployed. Retain
+	// the prototype's initial synthetic name even when new metadata names differ.
+	if unitName == "" {
+		unitName, err = initialUnitName(filepath.Join(m.charmDir, selector+".charm"))
+		if err != nil {
+			return err
+		}
+	}
 	destination := filepath.Join(filepath.Dir(m.charmDir), "instances", installID, "revisions", task.ID(), "charm")
 	if err := prepareRevision(ctx, dir, filepath.Join(m.charmDir, oldChecksum+".charm"), archive, destination); err != nil {
 		if ctx.Err() != nil {
@@ -82,7 +95,7 @@ func (m *Manager) prepareUpgrade(task *state.Task, tomb *tomb.Tomb) error {
 	}
 	m.state.Lock()
 	defer m.state.Unlock()
-	return runtimestate.ActivateUpgrade(task, destination, target)
+	return runtimestate.ActivateUpgrade(task, destination, target, unitName)
 }
 
 // prepareRevision extracts new package content and carries forward untracked data.
@@ -108,9 +121,31 @@ func prepareRevision(ctx context.Context, source, oldArchive, newArchive, destin
 	if err := unpackArchive(newArchive, prepared); err != nil {
 		return err
 	}
-	old, err := archiveFiles(oldArchive)
+	old, err := archiveManifest(oldArchive)
 	if err != nil {
 		return err
+	}
+	newManifest, err := archiveManifest(newArchive)
+	if err != nil {
+		return err
+	}
+	type directoryMode struct {
+		path string
+		mode fs.FileMode
+	}
+	var modes []directoryMode
+	for name, mode := range newManifest {
+		if mode.IsDir() {
+			modes = append(modes, directoryMode{filepath.Join(prepared, filepath.FromSlash(name)), mode.Perm()})
+		}
+	}
+	// Parent-first, make explicit package directories writable only while staging
+	// retained data. Their packaged modes are restored before publication.
+	sort.Slice(modes, func(i, j int) bool { return len(modes[i].path) < len(modes[j].path) })
+	for _, dir := range modes {
+		if err := os.Chmod(dir.path, dir.mode|0700); err != nil {
+			return err
+		}
 	}
 	err = filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -124,19 +159,30 @@ func prepareRevision(ctx context.Context, source, oldArchive, newArchive, destin
 			return err
 		}
 		dest := filepath.Join(prepared, relative)
-		if info, err := os.Lstat(dest); err == nil {
-			// New package content wins collisions; never traverse a package file.
-			if entry.IsDir() && !info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		} else if !os.IsNotExist(err) {
+		info, err := os.Lstat(dest)
+		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		if entry.IsDir() {
-			return nil // Create parents only when preserving a file, not obsolete empty dirs.
+			// New package content wins collisions; never traverse a package file.
+			if err == nil && !info.IsDir() {
+				return filepath.SkipDir
+			}
+			// As with Juju's in-place expansion, implicit package parents do not
+			// replace an existing directory's permissions. Explicit entries do.
+			if _, explicit := newManifest[filepath.ToSlash(relative)]; !explicit {
+				sourceInfo, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				modes = append(modes, directoryMode{dest, sourceInfo.Mode().Perm()})
+			}
+			return nil // Create parents only for preserved files, not obsolete empty dirs.
 		}
-		if old[filepath.ToSlash(relative)] {
+		if err == nil {
+			return nil
+		}
+		if _, packaged := old[filepath.ToSlash(relative)]; packaged {
 			return nil
 		}
 		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
@@ -147,29 +193,68 @@ func prepareRevision(ctx context.Context, source, oldArchive, newArchive, destin
 	if err != nil {
 		return fmt.Errorf("preserve charm data: %w", err)
 	}
+	// Children first: read-only parent permissions must not prevent copying or
+	// chmodding their descendants. Missing directories were intentionally pruned.
+	sort.Slice(modes, func(i, j int) bool { return len(modes[i].path) > len(modes[j].path) })
+	for _, dir := range modes {
+		if err := os.Chmod(dir.path, dir.mode); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("preserve charm directory mode: %w", err)
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return os.Rename(prepared, destination)
 }
 
-func archiveFiles(path string) (map[string]bool, error) {
+func archiveManifest(path string) (map[string]fs.FileMode, error) {
 	archive, err := zip.OpenReader(path)
 	if err != nil {
-		return nil, fmt.Errorf("open previous charm archive: %w", err)
+		return nil, fmt.Errorf("open charm archive: %w", err)
 	}
 	defer func() { _ = archive.Close() }()
-	files := make(map[string]bool)
+	files := make(map[string]fs.FileMode)
 	for _, file := range archive.File {
 		name := filepath.ToSlash(filepath.Clean(file.Name))
 		if !fs.ValidPath(name) {
-			return nil, fmt.Errorf("invalid previous charm archive path %q", file.Name)
+			return nil, fmt.Errorf("invalid charm archive path %q", file.Name)
 		}
-		if !file.FileInfo().IsDir() {
-			files[name] = true
-		}
+		files[name] = file.Mode()
 	}
 	return files, nil
+}
+
+func initialUnitName(path string) (string, error) {
+	archive, err := zip.OpenReader(path)
+	if err != nil {
+		return "", fmt.Errorf("open original charm archive: %w", err)
+	}
+	defer func() { _ = archive.Close() }()
+	var metadata io.ReadCloser
+	for _, file := range archive.File {
+		if filepath.ToSlash(filepath.Clean(file.Name)) != "metadata.yaml" {
+			continue
+		}
+		metadata, err = file.Open()
+		if err != nil {
+			return "", fmt.Errorf("read original charm metadata: %w", err)
+		}
+		break
+	}
+	if metadata == nil {
+		return "", fmt.Errorf("original charm archive has no metadata.yaml")
+	}
+	defer func() { _ = metadata.Close() }()
+	var meta struct {
+		Name string `yaml:"name"`
+	}
+	if err := yaml.NewDecoder(metadata).Decode(&meta); err != nil {
+		return "", fmt.Errorf("read original charm metadata: %w", err)
+	}
+	if meta.Name == "" {
+		return "", fmt.Errorf("original charm metadata has no name")
+	}
+	return meta.Name + "/0", nil
 }
 
 func copyCharmData(source, destination string, entry fs.DirEntry) error {

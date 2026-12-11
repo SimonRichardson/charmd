@@ -22,6 +22,7 @@ type lifecycle struct {
 	Removed           bool              `json:"removed,omitempty"`
 	ActiveSHA256      string            `json:"active-sha256,omitempty"`
 	ActiveDir         string            `json:"active-dir,omitempty"`
+	UnitName          string            `json:"unit-name,omitempty"`
 	UpgradeChange     string            `json:"upgrade-change,omitempty"`
 	UpgradeTask       string            `json:"upgrade-task,omitempty"`
 	UpgradeConfigTask string            `json:"upgrade-config-task,omitempty"`

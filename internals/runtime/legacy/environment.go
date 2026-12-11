@@ -14,11 +14,11 @@ type Paths struct {
 
 // Environment supplies the Juju variables exposed to a charm hook.
 func (c *HookContext) Environment(paths Paths, hook string) []string {
-	return hookEnvironment(paths.ToolsDir, paths.CharmDir, paths.Socket, c.ID(), c.name, hook)
+	return hookEnvironment(paths.ToolsDir, paths.CharmDir, paths.Socket, c.ID(), c.unitName, hook)
 }
 
 // hookEnvironment removes inherited hook variables and adds the current invocation environment.
-func hookEnvironment(tools, dir, socket, id, name, hook string) []string {
+func hookEnvironment(tools, dir, socket, id, unitName, hook string) []string {
 	var env []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -35,5 +35,5 @@ func hookEnvironment(tools, dir, socket, id, name, hook string) []string {
 		"CHARM_DIR="+dir, "JUJU_CHARM_DIR="+dir, "JUJU_CONTEXT_ID="+id,
 		"JUJU_HOOK_NAME="+hook, "JUJU_DISPATCH_PATH=hooks/"+hook,
 		"JUJU_AGENT_SOCKET_NETWORK=unix", "JUJU_AGENT_SOCKET_ADDRESS="+socket,
-		"JUJU_UNIT_NAME="+name+"/0", "JUJU_MODEL_NAME=charmd")
+		"JUJU_UNIT_NAME="+unitName, "JUJU_MODEL_NAME=charmd")
 }

@@ -53,6 +53,9 @@ func (r *Runtime) RunHook(ctx context.Context, hook charmRuntime.Hook) (charmRun
 	if err != nil {
 		return charmRuntime.Result{}, err
 	}
+	if hook.UnitName != "" {
+		hookContext.unitName = hook.UnitName
+	}
 	if err := hookContext.applyConfig(hook.Config); err != nil {
 		return charmRuntime.Result{}, err
 	}

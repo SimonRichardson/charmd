@@ -129,39 +129,40 @@ func ActiveDirectory(task *state.Task, fallback string) (string, error) {
 	return fallback, err
 }
 
-// UpgradeSource returns the current mutable tree and artifact for preparation.
-func UpgradeSource(task *state.Task) (dir, checksum string, err error) {
+// UpgradeSource returns the current mutable tree, artifact, and stable hook identity.
+// The identity is empty before the first upgrade of an older local installation.
+func UpgradeSource(task *state.Task) (dir, checksum, unitName string, err error) {
 	id, err := installationID(task)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	current, err := readLifecycle(task.State(), id)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if current.UpgradeTask != task.ID() || !InUpgrade(task) || current.StopRequested {
-		return "", "", fmt.Errorf("deployment does not own the requested upgrade")
+		return "", "", "", fmt.Errorf("deployment does not own the requested upgrade")
 	}
 	install := task.State().Task(id)
 	if install == nil {
-		return "", "", fmt.Errorf("upgrade installation %q is missing", id)
+		return "", "", "", fmt.Errorf("upgrade installation %q is missing", id)
 	}
 	if err := install.Get("charm-install-path", &dir); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := install.Get("charm-sha256", &checksum); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if current.ActiveDir != "" {
 		dir, checksum = current.ActiveDir, current.ActiveSHA256
 	}
-	return dir, checksum, nil
+	return dir, checksum, current.UnitName, nil
 }
 
 // ActivateUpgrade checkpoints active selection after task-owned filesystem publication.
 // Reentry after publication is safe; no charm hook runs before this task is Done.
-func ActivateUpgrade(task *state.Task, dir, checksum string) error {
-	if _, _, err := UpgradeSource(task); err != nil {
+func ActivateUpgrade(task *state.Task, dir, checksum, unitName string) error {
+	if _, _, _, err := UpgradeSource(task); err != nil {
 		return err
 	}
 	id, _ := installationID(task)
@@ -173,10 +174,14 @@ func ActivateUpgrade(task *state.Task, dir, checksum string) error {
 	if err := task.Get("upgrade-to-sha256", &target); err != nil {
 		return err
 	}
-	if target != checksum || dir == "" {
+	if target != checksum || dir == "" || unitName == "" {
 		return errors.New("invalid prepared upgrade revision")
 	}
+	if current.UnitName != "" && current.UnitName != unitName {
+		return errors.New("upgrade cannot change the installation unit identity")
+	}
 	current.ActiveDir, current.ActiveSHA256 = dir, checksum
+	current.UnitName = unitName
 	task.State().Set("charm-lifecycle-"+id, current)
 	task.Set("charm-install-path", dir)
 	return nil

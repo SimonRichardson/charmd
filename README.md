@@ -197,7 +197,9 @@ Upgrade an idle, successfully started installation with
 The returned change fetches the new archive, prepares and activates a private
 revision directory, and runs `upgrade-charm` followed by `config-changed`. It keeps
 the original installation's identity and started state; install/start do not run
-again. Untracked charm-written files are preserved, while new packaged files
+again. Hook unit identity remains stable even if the new metadata name changes.
+Untracked charm-written files and retained directory permissions are preserved,
+while new packaged files
 replace old content and obsolete packaged files are omitted.
 
 **Continue using the original checksum** for configuration, leadership, further

@@ -25,57 +25,22 @@ and the design. Unresolved choices below are not implied decisions.
 
 - Juju explicitly selects either the legacy uniter or the Charmd runtime for a
   unit. Only one execution path owns that unit at a time.
-- Charmd runs as a persistent daemon, independently of individual CLI requests.
 - An activated charm runs continuously under supervision, serving multiple
   events within the same process until removal or a lifecycle transition.
 - Desired instance state, operations, and recovery progress survive restarts.
-- Bounded lifecycle operations are observable through changes and tasks;
-  ongoing process health is observable separately.
+- Resident process health is observable alongside bounded lifecycle changes/tasks.
 - Controller integration delivers the Juju capabilities required by the
   supported deployment scope without moving controller concerns into the
   generic state engine.
 - Existing deployments using the legacy uniter retain their execution behaviour.
 
-## Current foundation
+## Implemented foundation
 
-The repository already provides:
-
-- Daemon startup, a Unix-socket HTTP API, a Go client, and CLI commands.
-- An overlord, state engine, managers, and dependency-aware task execution.
-- Atomic JSON checkpoints, change inspection, notices, and wait/abort APIs.
-- SHA-addressed discovery, archive verification, and ZIP extraction through
-  dependent `fetch-charm` and `install-charm` tasks.
-- A hook-oriented `Runtime.RunHook` interface and an in-tree legacy adapter,
-  currently selected by the overlord, that executes `install`, `leader-elected`,
-  `config-changed`, `start`, `update-status`, `stop`, `remove`, and `upgrade-charm` in separate
-  subprocesses.
-- Per-invocation hook tools for configuration, leadership, logging, and status,
-  with configuration/leadership snapshots and locally persisted hook results.
-- Configuration and leadership service clients with HTTP/SSE and local YAML
-  sources, plus manager-owned subscriptions and durable notification handling.
-- Durable hook phases, commit-only recovery, interruption/error gates, and
-  startup state that schedules start after the first successful configuration,
-  manager-owned periodic update-status scheduling, and durable terminal teardown intent.
-- Go lifecycle/recovery tests, LXD-backed Spread scenarios, and a manual LXC
-  helper. See [tests/spread/README.md](tests/spread/README.md) for scenario scope.
-
-The install change now ends after the legacy install hook; configuration,
-leadership, startup, and periodic status hooks are scheduled separately. This is a
-local hook-execution prototype, not the resident runtime or the existing Juju uniter.
-There is no runtime selector in the current overlord, resident charm supervision,
-or Juju unit-agent/controller integration.
-
-The prototype addresses configuration and leadership by original archive checksum,
-executes initially in the unpacked artifact directory and after local upgrade in
-a private revision directory, and serializes all hooks globally.
-Its installation-task identity and startup journal are useful recovery work,
-but do not yet provide independent unit identities or a resident mutable-data
-model. Each configuration notification produces a change; reconnect and
-duplicate semantics for the target controller protocol remain to be designed.
-
-These additions provide reusable patterns and test coverage, not evidence that
-the resident-runtime milestones below are complete. No milestone is marked
-complete solely because a similarly named hook or manager exists.
+Charmd provides a daemon/client/CLI, shared persistent state and task runner,
+archive installation, configuration/leadership integration, and local lifecycle
+hooks through upgrade/removal, with durable recovery and Go/Spread coverage. This
+subprocess-per-hook prototype is documented in [DESIGN.md](DESIGN.md); resident
+execution and Juju controller integration remain future work.
 
 ## Architectural commitments
 
@@ -99,98 +64,13 @@ complete solely because a similarly named hook or manager exists.
 
 ## Milestones
 
-### Local adapter slice: periodic update-status
-
-Ahead of the resident-runtime milestones, the local hook prototype now supports
-`update-status`. The adapter remains a local development/test path; this does not
-select it as a supported Juju deployment path or change the resident target.
-
-- [x] Schedule bounded `update-status` changes through the runtime manager after
-  successful startup, using the shared ensure loop.
-- [x] Verify repeated ensures, serialization, configuration snapshots, error gates,
-  stale installations, and recovery across actual persisted checkpoints.
-
-- [x] Align timing and idle scheduling with the pinned current Juju uniter:
-  configurable intervals, ±20% jitter, independent ticks, successful-hook version
-  consumption, ordinary-work priority, and transient timer state on restart.
-
-**Acceptance:** A nominal five-minute timer has ±20% jitter and can be reset by
-interval updates. Update-status runs only when idle and a tick is still pending;
-successful hooks consume only the version observed when they were selected.
-Ticks during execution remain eligible. There is at most one pending update per
-installation, no timer-debt replay after restart, and no replay of an uncertain
-invocation. Go and Spread coverage verify these rules. See `DESIGN.md` for the
-reference and current integration boundaries.
-
-The order establishes dependencies. Within a milestone, implement small,
-verifiable slices. Check items only when their outcomes have been demonstrated.
-
-### Local adapter slice: explicit stop
-
-The local adapter supports `charmd stop <sha256>` through the same
-CLI/client/HTTP/change architecture as install. This is a terminal local-adapter
-transition for the latest successful installation, not removal, artifact deletion,
-or resident-process supervision.
-
-- [x] Persist stop intent and a single stop change/task atomically; repeated
-  requests return that change, including after failure or restart.
-- [x] Finish active hooks, quiesce queued config/leadership/start/status work, and
-  run stop only if startup actually succeeded. Preserve existing hook-error gates.
-- [x] Verify teardown ordering, snapshots, failure, cancellation, uncertain
-  interruption, commit-only recovery, and no normal-work resurrection on restart.
-- [x] Exercise the CLI and real daemon in Spread variants limited to five seconds.
-
-**Acceptance:** Stop is manager-owned bounded work using shared state and the
-runner. A successful stop remains stopped across daemon restart and later service
-notifications; an unstarted installation is stopped without invoking charm code.
-Daemon shutdown alone never requests charm stop. See `DESIGN.md` for the contract.
-
-### Local adapter slice: explicit remove
-
-The local adapter supports `charmd remove <sha256>` as a bounded transition after
-an explicit, successfully completed stop of the latest successful local
-installation. This extends the development/test adapter; its deployment
-compatibility role and the resident-runtime milestones remain open. The selected
-local contract is in `DESIGN.md`.
-
-- [x] Reject remove before explicit stop has completed successfully, without
-  creating work; persist removal intent and one removal change atomically.
-- [x] Run remove after successful stop bookkeeping, including for installed charms
-  that never started; preserve error gates and quiesce later ordinary work.
-- [x] Verify stop preconditions, repeated requests, failures, abort, cancellation,
-  interruption, every persisted phase, and independent reinstall identity.
-- [x] Exercise CLI/API, dispatch/standalone/missing hooks, workload status, and
-  restart recovery in Go and five-second Spread variants.
-
-**Acceptance:** Successful removal records a durable terminal marker. Requests,
-service notifications, and daemon restarts cannot replay completed remove or
-resurrect ordinary work. Uncertain execution is not automatically replayed.
-Artifact/directory deletion and controller unit removal are separate work.
-
-### Local adapter slice: explicit upgrade
-
-Add `charmd upgrade <sha256> <new-sha256>` and equivalent client/API support under
-the local contract in `DESIGN.md`. This is a bounded adapter extension, not resident
-upgrade support. Future relation operations are API-driven, without a relation CLI.
-
-- [x] Preserve installation lifecycle identity while recording active artifact and
-  private revision directory separately; preserve untracked charm data.
-- [x] Reserve upgrades atomically, serialize conflicting transitions, and buffer
-  ordinary notifications until upgrade and follow-up configuration succeed.
-- [x] Fetch/activate the new revision, run upgrade-charm then config-changed, and
-  preserve startup flags without repeating install/start.
-- [x] Verify CLI/API, repeated targets, failure/abort, cancellation/interruption,
-  filesystem publication recovery, and every durable hook phase in Go and Spread.
-
-**Acceptance:** An already-started local charm upgrades to new archive content and
-processes later hooks there with preserved data. Completed hooks do not replay on
-restart; uncertain hooks and failed transitions remain fenced. Stop/remove act on
-the active revision after successful upgrade. Old revisions and archives remain.
+Implement small, verifiable slices in dependency order. Record completed behaviour
+in `DESIGN.md` and keep only outstanding work below.
 
 ### 1. Establish the Juju and Pebble baselines
 
-- [ ] Pin the Juju 4.1 reference revision and a `canonical/pebble` reference
-  revision. Do not assume an arbitrary checkout of `main` represents 4.1.
+- [ ] Select the Juju 4.1 release reference. Do not assume an arbitrary checkout
+  of `main` represents 4.1; the existing Pebble reference is recorded in `DESIGN.md`.
 - [ ] Map the uniter's responsibilities and agent integration points, including
   controller state, leadership, charm-directory coordination, shutdown,
   migration, and platform-specific workers.
@@ -305,7 +185,7 @@ and integration coverage before being described as supported.
 
 | Workstream | Questions and outcomes |
 | --- | --- |
-| Relations | Membership, data visibility, event ordering, departure, and removal. |
+| Relations | API-driven membership, data visibility, event ordering, departure, and removal; no relation CLI. |
 | Leadership | Changes of leader and authority checks during execution. |
 | Configuration | Versioned updates and their visibility to the running charm. |
 | Actions and exec | Invocation context, results, cancellation, and coordination with events. |
@@ -340,4 +220,5 @@ explicit. An initial vertical slice is not described as full uniter replacement.
 Record architectural decisions in `DESIGN.md` before implementing dependent
 behaviour. Update this plan when scope, sequencing, or acceptance criteria
 change, and keep implemented behaviour distinct from intended behaviour. Follow
-the repository rules in `AGENTS.md` for every implementation change.
+the repository rules in `AGENTS.md` for every implementation change. Summarize
+implemented work briefly here; retain detailed behaviour in `DESIGN.md`.

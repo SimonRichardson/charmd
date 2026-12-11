@@ -48,7 +48,13 @@ func (a revisionAPI) add(c *tc.C, files map[string]string) string {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		file, err := archive.Create(name)
+		header := &zip.FileHeader{Name: name}
+		mode := os.FileMode(0644)
+		if strings.HasSuffix(name, "/") {
+			mode = os.ModeDir | 0755
+		}
+		header.SetMode(mode)
+		file, err := archive.CreateHeader(header)
 		c.Assert(err, tc.IsNil)
 		_, err = file.Write([]byte(files[name]))
 		c.Assert(err, tc.IsNil)
@@ -125,7 +131,7 @@ func wireUpgradeFixture(c *tc.C, st *state.State, root string, api revisionAPI) 
 func newUpgradeFixture(c *tc.C, backend state.Backend) *upgradeFixture {
 	api := make(revisionAPI)
 	old := api.add(c, map[string]string{"metadata.yaml": "name: test\n", "old-only": "old", "code": "v1"})
-	target := api.add(c, map[string]string{"metadata.yaml": "name: test\n", "code": "v2"})
+	target := api.add(c, map[string]string{"metadata.yaml": "name: upgraded-test\n", "code": "v2"})
 	f := wireUpgradeFixture(c, state.New(backend), c.MkDir(), api)
 	f.selector, f.target = old, target
 	change, err := f.manager.Install(old)
@@ -182,6 +188,9 @@ func (*upgradeSuite) TestUpgradePreservesDataIdentityAndSubsequentTeardown(c *tc
 	c.Check(f.runtime.calls[0].Name, tc.Equals, "upgrade-charm")
 	c.Check(f.runtime.calls[0].Config, tc.DeepEquals, map[string]any{"value": "upgrade"})
 	c.Check(f.runtime.calls[1].Name, tc.Equals, "config-changed")
+	for _, hook := range f.runtime.calls {
+		c.Check(hook.UnitName, tc.Equals, "test/0")
+	}
 	c.Check(f.runtime.calls[1].Config, tc.DeepEquals, map[string]any{"value": "follow-up"})
 	c.Check(f.config.reads, tc.DeepEquals, []string{f.selector, f.selector})
 	dir := f.directory(c)
@@ -239,6 +248,7 @@ func (*upgradeSuite) TestUpgradePreservesDataIdentityAndSubsequentTeardown(c *tc
 	for index, name := range []string{"stop", "remove"} {
 		c.Check(f.runtime.calls[4+index].Name, tc.Equals, name)
 		c.Check(f.runtime.calls[4+index].CharmDir, tc.Equals, thirdDir)
+		c.Check(f.runtime.calls[4+index].UnitName, tc.Equals, "test/0")
 	}
 }
 
@@ -350,6 +360,10 @@ func (*upgradeSuite) TestEveryUpgradeCheckpointRecovers(c *tc.C) {
 		c.Assert(err, tc.IsNil)
 		restored := wireUpgradeFixture(c, st, f.root, f.api)
 		var steps [2]string
+		restored.runtime.run = func(_ context.Context, hook charmRuntime.Hook) (charmRuntime.Result, error) {
+			c.Check(hook.UnitName, tc.Equals, "test/0")
+			return charmRuntime.Result{}, nil
+		}
 		var statuses [2]state.Status
 		st.Lock()
 		tasks := st.Change(change.ID()).Tasks()
@@ -478,9 +492,14 @@ func (*upgradeSuite) TestPreparationPreservesUntrackedDataAndDoesNotFollowSymlin
 	c.Assert(os.MkdirAll(filepath.Join(source, "empty-obsolete"), 0755), tc.IsNil)
 	c.Assert(os.WriteFile(filepath.Join(source, "new-package-file"), []byte("replaced"), 0600), tc.IsNil)
 	f.target = f.api.add(c, map[string]string{"metadata.yaml": "name: test\n", "new-package-file": "package"})
-	_, err := f.manager.Upgrade(f.selector, f.target)
+	change, err := f.manager.Upgrade(f.selector, f.target)
 	c.Assert(err, tc.IsNil)
 	f.settle(c)
+	f.st.Lock()
+	changeErr, status := change.Err(), change.Status()
+	f.st.Unlock()
+	c.Assert(changeErr, tc.IsNil)
+	c.Assert(status, tc.Equals, state.DoneStatus)
 	dir := f.directory(c)
 	for path, want := range map[string]string{"untracked/data": "keep", "new-package-file": "package"} {
 		contents, err := os.ReadFile(filepath.Join(dir, path))
@@ -505,9 +524,14 @@ func (*upgradeSuite) TestUpgradeRetainsDirectoryPermissionsUnlessExplicitlyRepla
 	f.target = f.api.add(c, map[string]string{
 		"metadata.yaml": "name: test\n", "private/new-file": "package", "replaced/": "",
 	})
-	_, err := f.manager.Upgrade(f.selector, f.target)
+	change, err := f.manager.Upgrade(f.selector, f.target)
 	c.Assert(err, tc.IsNil)
 	f.settle(c)
+	f.st.Lock()
+	changeErr, status := change.Err(), change.Status()
+	f.st.Unlock()
+	c.Assert(changeErr, tc.IsNil)
+	c.Assert(status, tc.Equals, state.DoneStatus)
 	dir := f.directory(c)
 	info, err := os.Stat(filepath.Join(dir, "private"))
 	c.Assert(err, tc.IsNil)

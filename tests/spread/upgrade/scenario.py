@@ -150,6 +150,7 @@ def run(variant):
         finished(daemon, change, "Error" if failed else "Done")
         current = lifecycle(daemon)
         assert current["active-sha256"] == target, current
+        assert current["unit-name"] == "spread-test/0", current
         assert current["installed"] and current["started"], current
         assert not current.get("stop-requested"), current
         active = Path(current["active-dir"])
@@ -184,6 +185,9 @@ def run(variant):
         assert not (daemon.root / "overlap").exists()
         # Subsequent ordinary hooks and explicit teardown execute the active revision.
         if variant in ("dispatch", "standalone", "missing", "renamed"):
+            if variant == "renamed":
+                daemon.stop()
+                daemon.start()
             daemon.config("after-upgrade")
             daemon.wait(lambda: any(row == ["end", "config-changed", "true", "after-upgrade"]
                                     for row in daemon.history()), "config on active revision", timeout=2)

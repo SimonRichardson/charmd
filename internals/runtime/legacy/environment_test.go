@@ -55,7 +55,7 @@ func (*environmentSuite) TestInvocationIsolation(c *tc.C) {
 // TestMissingHostPath checks that tools and standard system binaries remain reachable without an inherited PATH.
 func (*environmentSuite) TestMissingHostPath(c *tc.C) {
 	c.Setenv("PATH", "")
-	values := environmentValues(c, hookEnvironment("/tools", "/charm", "/socket", "context", "test", "install"))
+	values := environmentValues(c, hookEnvironment("/tools", "/charm", "/socket", "context", "test/0", "install"))
 	c.Check(values["PATH"], tc.Equals, "/tools"+string(os.PathListSeparator)+"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 	c.Check(os.Getenv("PATH"), tc.Equals, "")
 }

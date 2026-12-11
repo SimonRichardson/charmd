@@ -37,9 +37,11 @@ Run `spread -v tests/spread/upgrade` for upgrade-charm followed by config-change
 on a new private revision, with dispatch/standalone/missing handlers, new config
 defaults, preserved mutable data, unchanged startup identity, conflicting requests,
 failure, cancellation/interruption, and queued/executed/committed recovery for both
-hooks. Fourteen five-second variants also check buffered notifications, deferred
+hooks. Fifteen five-second variants also check buffered notifications, deferred
 leadership elections, and subsequent configuration and stop/remove on the active
 revision. The original checksum remains the installation's service/CLI selector.
+The renamed-charm variant verifies that JUJU_UNIT_NAME remains stable through
+upgrade, restart, later configuration, and stop/remove.
 
 Spread builds the current charmd source into a static Linux binary on the host
 and runs it in an isolated Ubuntu 24.04 container of the same architecture.

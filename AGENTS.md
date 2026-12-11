@@ -24,7 +24,7 @@ extends from activation until removal.
 
 The current implementation installs archives and runs a local legacy hook
 adapter, including configuration/leadership notifications, startup ordering,
-periodic update-status, explicit stop, and durable hook recovery. It still launches
+periodic update-status, explicit stop/remove, and durable hook recovery. It still launches
 a subprocess per hook. Do not confuse that prototype with a resident charm runtime,
 the existing Juju uniter, or completed controller integration.
 

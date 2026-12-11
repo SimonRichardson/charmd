@@ -47,14 +47,15 @@ The repository already provides:
   dependent `fetch-charm` and `install-charm` tasks.
 - A hook-oriented `Runtime.RunHook` interface and an in-tree legacy adapter,
   currently selected by the overlord, that executes `install`, `leader-elected`,
-  `config-changed`, `start`, `update-status`, and `stop` in separate subprocesses.
+  `config-changed`, `start`, `update-status`, `stop`, and `remove` in separate
+  subprocesses.
 - Per-invocation hook tools for configuration, leadership, logging, and status,
   with configuration/leadership snapshots and locally persisted hook results.
 - Configuration and leadership service clients with HTTP/SSE and local YAML
   sources, plus manager-owned subscriptions and durable notification handling.
 - Durable hook phases, commit-only recovery, interruption/error gates, and
   startup state that schedules start after the first successful configuration,
-  manager-owned periodic update-status scheduling, and durable terminal stop intent.
+  manager-owned periodic update-status scheduling, and durable terminal teardown intent.
 - Go lifecycle/recovery tests, LXD-backed Spread scenarios, and a manual LXC
   helper. See [tests/spread/README.md](tests/spread/README.md) for scenario scope.
 
@@ -142,6 +143,28 @@ or resident-process supervision.
 runner. A successful stop remains stopped across daemon restart and later service
 notifications; an unstarted installation is stopped without invoking charm code.
 Daemon shutdown alone never requests charm stop. See `DESIGN.md` for the contract.
+
+### Local adapter slice: explicit remove
+
+The local adapter supports `charmd remove <sha256>` as a bounded transition after
+an explicit, successfully completed stop of the latest successful local
+installation. This extends the development/test adapter; its deployment
+compatibility role and the resident-runtime milestones remain open. The selected
+local contract is in `DESIGN.md`.
+
+- [x] Reject remove before explicit stop has completed successfully, without
+  creating work; persist removal intent and one removal change atomically.
+- [x] Run remove after successful stop bookkeeping, including for installed charms
+  that never started; preserve error gates and quiesce later ordinary work.
+- [x] Verify stop preconditions, repeated requests, failures, abort, cancellation,
+  interruption, every persisted phase, and independent reinstall identity.
+- [x] Exercise CLI/API, dispatch/standalone/missing hooks, workload status, and
+  restart recovery in Go and five-second Spread variants.
+
+**Acceptance:** Successful removal records a durable terminal marker. Requests,
+service notifications, and daemon restarts cannot replay completed remove or
+resurrect ordinary work. Uncertain execution is not automatically replayed.
+Artifact/directory deletion and controller unit removal are separate work.
 
 ### 1. Establish the Juju and Pebble baselines
 

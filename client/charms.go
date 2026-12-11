@@ -27,6 +27,16 @@ func (client *Client) StopCharm(options StopCharmOptions) (string, error) {
 	return client.charmAction("stop", options.SHA256)
 }
 
+// RemoveCharmOptions identifies the latest successful installation to remove.
+type RemoveCharmOptions struct {
+	SHA256 string
+}
+
+// RemoveCharm requests removal after successful stop and returns its change ID.
+func (client *Client) RemoveCharm(options RemoveCharmOptions) (string, error) {
+	return client.charmAction("remove", options.SHA256)
+}
+
 func (client *Client) charmAction(action, checksum string) (string, error) {
 	payload := struct {
 		Action string `json:"action"`

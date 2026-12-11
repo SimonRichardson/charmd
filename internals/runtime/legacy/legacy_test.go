@@ -166,7 +166,7 @@ func (*legacySuite) TestLifecycleHooks(c *tc.C) {
 	c.Assert(err, tc.IsNil)
 
 	runtime := &Runtime{Executable: exe}
-	for _, name := range []string{"install", "config-changed", "leader-elected", "start", "update-status", "stop"} {
+	for _, name := range []string{"install", "config-changed", "leader-elected", "start", "update-status", "stop", "remove"} {
 		for _, handler := range []string{"dispatch", "hooks/" + name} {
 			dir := charm(c, `
 [ "$JUJU_DISPATCH_PATH" = "hooks/$JUJU_HOOK_NAME" ]
@@ -203,6 +203,33 @@ func (*legacySuite) TestStopWorkloadStatus(c *tc.C) {
 		}
 		result, err := (&Runtime{Executable: exe}).RunHook(context.Background(), charmRuntime.Hook{
 			CharmDir: charm(c, test.script, handler), Name: "stop",
+		})
+		c.Check(err != nil, tc.Equals, test.failed)
+		c.Assert(result.Status, tc.NotNil)
+		c.Check(*result.Status, tc.Equals, test.status)
+	}
+}
+
+// Remove follows uniter's status transitions even when the handler is missing.
+func (*legacySuite) TestRemoveWorkloadStatus(c *tc.C) {
+	exe, err := os.Executable()
+	c.Assert(err, tc.IsNil)
+	for _, test := range []struct {
+		script string
+		failed bool
+		status charmRuntime.Status
+	}{
+		{"", false, charmRuntime.Status{Status: "terminated"}},
+		{`[ "$(status-get)" = maintenance ]; status-set active 'charm override'`, false, charmRuntime.Status{Status: "terminated"}},
+		{`[ "$(status-get)" = maintenance ]; exit 17`, true, charmRuntime.Status{Status: "maintenance", Message: "cleaning up prior to charm deletion"}},
+		{`status-set blocked 'cannot remove'; exit 17`, true, charmRuntime.Status{Status: "blocked", Message: "cannot remove"}},
+	} {
+		handler := "hooks/remove"
+		if test.script == "" {
+			handler = ""
+		}
+		result, err := (&Runtime{Executable: exe}).RunHook(context.Background(), charmRuntime.Hook{
+			CharmDir: charm(c, test.script, handler), Name: "remove",
 		})
 		c.Check(err != nil, tc.Equals, test.failed)
 		c.Assert(result.Status, tc.NotNil)

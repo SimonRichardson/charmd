@@ -25,6 +25,14 @@ queued/executed/committed recovery. Each variant also has a five-second executio
 timeout. These scenarios verify uniter stop workload-status semantics and persistent
 stop intent across daemon restart and later configuration/leadership notifications.
 
+Run `spread -v tests/spread/remove` for explicit removal after successful stop.
+These five-second variants reject removal before stop and during running/failed
+stop without creating work; exercise dispatch, standalone, missing, and unstarted
+handlers; and check workload status, failure, cancellation/interruption,
+queued/executed/committed recovery, repeated requests, and terminal quiescence
+across restarts and service notifications. Archive and unpacked directory retention
+are also checked.
+
 Spread builds the current charmd source into a static Linux binary on the host
 and runs it in an isolated Ubuntu 24.04 container of the same architecture.
 Guests need Python 3, which is included in the Ubuntu image. No charm download
@@ -53,6 +61,8 @@ hook histories and terminal change statuses, including:
   recovering queued/uncertain/executed/committed work without duplicate updates.
 - Explicit stop waiting for active work, quiescing queued hooks, preserving terminal
   intent across restart, and setting maintenance before and after the stop hook.
+- Explicit remove requiring completed stop, recording terminal removal, and setting
+  terminated status only after success without replaying uncertain hooks.
 
 A shared nonblocking file lock detects overlapping hooks. Gate files let the
 leadership scenario queue work while a hook is demonstrably running. Polls have

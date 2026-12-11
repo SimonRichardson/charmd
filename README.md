@@ -7,7 +7,7 @@ The goal is a Pebble-aligned persistent charm runtime for Juju 4.1, retaining
 the existing uniter as the legacy path. Resident charm execution is planned;
 the current implementation installs archives and runs a local legacy hook
 adapter with config/leadership notifications, startup ordering, periodic
-`update-status`, explicit stop, and recovery.
+`update-status`, explicit stop and remove, and recovery.
 That adapter launches a subprocess per hook and is distinct from the existing
 Juju uniter.
 
@@ -171,6 +171,22 @@ hooks or replay an uncertain stop. Daemon shutdown alone does not request charm
 stop; archives and files remain available. See
 [DESIGN.md](DESIGN.md#explicit-stop-local-adapter-contract) for the local contract.
 
+After the stop change has finished successfully, remove that installation using
+`charmd remove <sha256>` or `{"action":"remove","sha256":"<sha256>"}` on
+`/v1/charms`. Calling remove before explicit stop completes, including while stop
+is running or after stop fails, returns an error without creating removal work.
+An installed charm that never started still needs a completed explicit stop
+change; its stop hook is skipped, and its remove hook runs normally.
+
+Remove returns a separate asynchronous change ID. Repeated requests return that
+same change, including after failure, abort, or restart. Before the hook, workload
+status is `maintenance: cleaning up prior to charm deletion`; success (including
+a missing hook) sets `terminated` with an empty message. Successful commit records
+terminal removal. Uncertain execution is not replayed automatically, and later
+service notifications cannot resume ordinary hooks. Archives, unpacked files,
+and history are retained. See
+[DESIGN.md](DESIGN.md#explicit-remove-local-adapter-contract).
+
 The CLI uses Pebble-style command names and table layouts:
 
 ```text
@@ -178,6 +194,7 @@ charmd changes
 charmd tasks <change-id>
 charmd install <sha256>
 charmd stop <sha256>
+charmd remove <sha256>
 charmd notices [--type TYPE] [--key KEY] [--timeout DURATION]
 charmd notice <id>
 charmd notice <type> <key>

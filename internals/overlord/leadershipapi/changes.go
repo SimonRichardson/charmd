@@ -36,7 +36,7 @@ func (m *Manager) blocked(task *state.Task, _ []*state.Task) bool {
 	var name, checksum string
 	_ = task.Get("hook-name", &name) // Invalid metadata is diagnosed by the hook handler.
 	_ = task.Get("charm-sha256", &checksum)
-	if stopping, err := runtimestate.Stopping(task); err == nil && stopping && name != "stop" {
+	if stopping, err := runtimestate.Stopping(task); err == nil && stopping && name != "stop" && name != "remove" {
 		return false // Let queued ordinary/election work reach its skip journal.
 	}
 	if name == "install" || name == "leader-elected" || checksum == "" {

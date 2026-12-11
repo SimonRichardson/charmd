@@ -26,11 +26,8 @@ func Stopping(task *state.Task) (bool, error) {
 // StopCharm atomically records stop intent and bounded work for the latest successful
 // installation. Repeated requests return the original change, not a hook retry.
 func (m *Manager) StopCharm(checksum string) (*state.Change, error) {
-	if len(checksum) != 64 {
-		return nil, fmt.Errorf("invalid charm checksum %q", checksum)
-	}
-	if _, err := hex.DecodeString(checksum); err != nil {
-		return nil, fmt.Errorf("invalid charm checksum %q", checksum)
+	if err := validateCharmChecksum(checksum); err != nil {
+		return nil, err
 	}
 	m.state.Lock()
 	defer m.state.Unlock()
@@ -62,7 +59,17 @@ func (m *Manager) StopCharm(checksum string) (*state.Change, error) {
 	return change, nil
 }
 
-// prepareLifecycleHook fences queued work and chooses stop's execution snapshot.
+func validateCharmChecksum(checksum string) error {
+	if len(checksum) != 64 {
+		return fmt.Errorf("invalid charm checksum %q", checksum)
+	}
+	if _, err := hex.DecodeString(checksum); err != nil {
+		return fmt.Errorf("invalid charm checksum %q", checksum)
+	}
+	return nil
+}
+
+// prepareLifecycleHook fences queued work and chooses teardown execution snapshots.
 // It is checked again after external preparation, under the execution checkpoint lock.
 func (m *Manager) prepareLifecycleHook(task *state.Task, input invocation) (invocation, error) {
 	id, err := installationID(task)
@@ -78,6 +85,19 @@ func (m *Manager) prepareLifecycleHook(task *state.Task, input invocation) (invo
 			return input, fmt.Errorf("stop hook does not belong to the requested teardown")
 		}
 		if current.Stopped || !current.Started {
+			return input, ErrSkipHook
+		}
+		return m.latestConfig(id, input)
+	}
+	if input.Name == "remove" {
+		if !current.RemoveRequested || current.RemoveTask != task.ID() || !current.Stopped {
+			return input, fmt.Errorf("remove hook does not belong to the requested teardown")
+		}
+		previous := task.WaitTasks()
+		if len(previous) != 1 || previous[0].ID() != current.StopTask || previous[0].Status() != state.DoneStatus {
+			return input, fmt.Errorf("remove hook requires its successful stop task")
+		}
+		if current.Removed {
 			return input, ErrSkipHook
 		}
 		return m.latestConfig(id, input)

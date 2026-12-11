@@ -14,7 +14,7 @@ use changes and tasks; ongoing charm-process supervision belongs to managers.
 
 The current implementation obtains, verifies, and unpacks SHA-256-addressed
 archives, then runs a local legacy hook adapter. It supports install,
-configuration, leadership, startup, periodic status, and explicit stop hooks with
+configuration, leadership, startup, periodic status, and explicit stop/remove hooks with
 durable recovery. Each hook still executes as a separate subprocess; this is not resident
 charm execution or the existing Juju uniter. Resident supervision and Juju
 agent/controller integration are not implemented yet.
@@ -168,7 +168,7 @@ Overlord
   |-- State: changes, tasks, notices, and custom data
   |     `-- file backend: atomic JSON checkpoints
   |-- CharmManager: install planning and charm task handlers
-  |-- RuntimeManager: serialized hooks, durable phases, periodic timers, terminal stop
+  |-- RuntimeManager: serialized hooks, durable phases, periodic timers, terminal teardown
   |-- ConfigManager: subscriptions, config fetches, and config changes
   |-- LeadershipManager: subscriptions, snapshots, and election gates
   `-- TaskRunner: bounded task execution for the managers above
@@ -298,7 +298,7 @@ invocation receives a fresh context, configuration defaults overlaid with a
 service snapshot, and a fixed leadership snapshot. Hook discovery prefers an
 executable `dispatch` over `hooks/<name>`; a missing handler is a successful
 no-op. Supported hook names are `install`, `config-changed`, `leader-elected`,
-`start`, `update-status`, and `stop`.
+`start`, `update-status`, `stop`, and `remove`.
 
 For each handled hook, the adapter creates temporary tool symlinks and an
 invocation-scoped hookd Unix socket. Tools support `config-get`, `is-leader`,
@@ -444,8 +444,64 @@ the existing hook journal define recovery instead of Pebble's process state mach
   hookd and its durable hook result; controller status reporting remains separate.
   Stop commit sets `stopped` without clearing `started`, as Juju does.
 - Daemon shutdown only stops managers and handlers; it does not request charm
-  stop. Stop leaves archives, instance files, and history available; remove and
-  resident lifecycle semantics remain separate future work.
+  stop. Stop leaves archives, instance files, and history available. Explicit
+  remove is a separate request, described below; resident lifecycle semantics
+  remain separate future work.
+
+### Explicit remove (local adapter contract)
+
+`charmd remove <sha256>` submits action `remove` through the same
+CLI/client/HTTP/runtime-manager boundary as stop. This is another bounded local
+development/test adapter slice, not a supported deployment-path decision or the
+resident/controller removal protocol. No new scheduler or persistence store is
+introduced.
+
+The inspected Juju behavioural reference is
+`3010e1d6739f0d9664da17a6c92f9a2b3a4e690b`,
+`internal/worker/uniter/resolver.go` (`nextOp`) and `operation/runhook.go`
+(`beforeHook`, `afterHook`, `Commit`): stop follows successful start, remove
+follows successful install, and remove commit records `Removed`. These files
+match the earlier hook reference `e6f3f111e92af9141f3025c2710ae41ca2529093`.
+Pebble's `servstate.Stop`, `doStop`, and `serviceForStop` were inspected at the
+pinned `075b2c47ba39f157030188b0757829ac377e1ab9` revision: compose bounded tasks
+under shared state and do external work outside the lock. The adapter uses hook
+journaling rather than Pebble's resident service state machine; no source is copied.
+
+- Select the latest successful install task for the checksum, including an already
+  stopped/removed installation. Reject missing/unsuccessful installations.
+- Under one state lock, persist `remove-requested`, `remove-task`, and the bounded
+  `remove-charm` change. Repeated requests return that same change after failure,
+  abort, or restart; they never authorize a retry.
+- Require explicit stop intent, committed `stopped` state, and the original stop
+  task in `Done` status before accepting the first remove request. Missing,
+  running, failed, or aborted stop returns an error without creating tasks,
+  changes, or removal intent. Remove never implicitly requests or retries stop.
+  Its sole hook task depends on the existing successful stop task. Repeated stop
+  requests continue to return the original stop change.
+  This intentionally exposes teardown as two explicit local requests; Juju's
+  dying-unit resolver schedules the stop/remove sequence automatically.
+- Stop intent quiesces ordinary config/leadership/start/status work immediately.
+  Active hooks and commit-only recovery finish before stop. If start never
+  succeeded, explicit stop is skipped, but must complete before remove can be
+  requested for the successful installation.
+- Remove validates its installation/task ownership and completed stop, uses the
+  latest genuinely successful config snapshot and fresh leadership, and does not
+  synthesize a new election. Known successful recovery uses saved inputs/results
+  without service reads. Existing leadership and hook-error gates still apply.
+- Use `queued/pending/done/committed` journaling. Persist `removed` atomically with
+  local remove commit; retain `started`, `stopped`, and teardown intent. A missing
+  remove handler succeeds. Uncertain interruption fails without replay; recognized
+  graceful cancellation retains the existing adapter requeue policy.
+- Match Juju workload status: before execution, `maintenance` with message
+  `cleaning up prior to charm deletion`; success (including a missing handler)
+  overrides charm status with `terminated` and an empty message. Failure retains
+  the invocation's last status.
+- Keep archive, unpacked directory, and task history. Hooks currently execute in
+  the artifact directory, so safe instance/artifact cleanup needs a separate
+  ownership design. A fresh explicit reinstall has a new lifecycle identity;
+  stale notifications cannot revive a removed installation. Daemon shutdown alone
+  requests neither stop nor remove. Relations, storage, controller acknowledgement,
+  resident supervision, and physical artifact cleanup are outside this slice.
 
 ## State, scheduling, and recovery
 
@@ -497,7 +553,7 @@ The daemon exposes:
 
 | Endpoint | Operations |
 | --- | --- |
-| `/v1/charms` | Submit an asynchronous install or stop. |
+| `/v1/charms` | Submit an asynchronous install, stop, or remove. |
 | `/v1/changes` | List changes, filtered by readiness. |
 | `/v1/changes/{id}` | Inspect or abort a change. |
 | `/v1/changes/{id}/wait` | Wait for a terminal outcome, optionally with a timeout. |
@@ -518,9 +574,9 @@ per-user checks; access to the local socket is their access boundary.
 ## Current scope and next milestones
 
 The implemented local lifecycle includes archive installation, install/config/
-leadership/start/update-status/stop hooks, and hook recovery. Resident charm execution,
+leadership/start/update-status/stop/remove hooks, and hook recovery. Resident charm execution,
 real Juju controller integration, a resident event protocol, relations,
-upgrade/removal operations, and selection of an active charm are not implemented.
+upgrade/resident-removal operations, and selection of an active charm are not implemented.
 There is also no instance inventory API.
 
 Go tests cover the service clients, managers, adapter, startup gates, and

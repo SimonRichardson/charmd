@@ -17,6 +17,9 @@ type lifecycle struct {
 	StopRequested    bool   `json:"stop-requested,omitempty"`
 	StopTask         string `json:"stop-task,omitempty"`
 	Stopped          bool   `json:"stopped,omitempty"`
+	RemoveRequested  bool   `json:"remove-requested,omitempty"`
+	RemoveTask       string `json:"remove-task,omitempty"`
+	Removed          bool   `json:"removed,omitempty"`
 }
 
 // installationID follows older dependency chains when an explicit identity is absent.
@@ -54,7 +57,7 @@ func (m *Manager) readLifecycle(id string) (lifecycle, error) {
 // commitLifecycle schedules start with the first successful config commit. The
 // caller holds state; periodic timer progress is independent of lifecycle commits.
 func (m *Manager) commitLifecycle(task *state.Task, name string) error {
-	if name != "install" && name != "config-changed" && name != "start" && name != "update-status" && name != "stop" {
+	if name != "install" && name != "config-changed" && name != "start" && name != "update-status" && name != "stop" && name != "remove" {
 		return nil
 	}
 	id, err := installationID(task)
@@ -91,6 +94,11 @@ func (m *Manager) commitLifecycle(task *state.Task, name string) error {
 			return fmt.Errorf("stop hook does not belong to the requested teardown")
 		}
 		current.Stopped = true
+	case "remove":
+		if !current.RemoveRequested || current.RemoveTask != task.ID() || !current.Stopped {
+			return fmt.Errorf("remove hook does not belong to the requested teardown")
+		}
+		current.Removed = true
 	}
 	task.Set("hook-install-task", id)
 	m.state.Set("charm-lifecycle-"+id, current)

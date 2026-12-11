@@ -16,8 +16,8 @@ type stopSuite struct{}
 
 var _ = tc.InternalSuite(&stopSuite{})
 
-// Stop still reads current authority, without synthesizing a new election first.
-func (*stopSuite) TestStopReadsLeadershipWithoutNewElections(c *tc.C) {
+// Teardown still reads current authority, without synthesizing a new election first.
+func (*stopSuite) TestTeardownReadsLeadershipWithoutNewElections(c *tc.C) {
 	st := state.New(nil)
 	runner := state.NewTaskRunner(st)
 	defer runner.Stop()
@@ -46,14 +46,20 @@ func (*stopSuite) TestStopReadsLeadershipWithoutNewElections(c *tc.C) {
 	c.Assert(calls, tc.HasLen, 4)
 	c.Check(calls[3].Name, tc.Equals, "stop")
 	c.Check(calls[3].Leader, tc.Equals, true)
+	_, err = runtime.RemoveCharm(checksum)
+	c.Assert(err, tc.IsNil)
+	settle(c, manager, runner)
+	c.Assert(calls, tc.HasLen, 5)
+	c.Check(calls[4].Name, tc.Equals, "remove")
+	c.Check(calls[4].Leader, tc.Equals, true)
 	for _, leader := range []bool{false, true} {
 		client.set(leader, nil)
 		manager.changed(checksum)
 		settle(c, manager, runner)
 	}
-	c.Check(calls, tc.HasLen, 4)
+	c.Check(calls, tc.HasLen, 5)
 	st.Lock()
-	c.Check(st.Changes(), tc.HasLen, 3)
+	c.Check(st.Changes(), tc.HasLen, 4)
 	st.Unlock()
 }
 

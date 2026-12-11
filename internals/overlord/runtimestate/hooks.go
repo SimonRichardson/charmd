@@ -186,7 +186,7 @@ func (m *Manager) commitHook(task *state.Task, progress hookState) error {
 	}
 	m.state.Lock()
 	defer m.state.Unlock()
-	if !progress.Skipped || progress.Invocation.Name == "stop" {
+	if !progress.Skipped || progress.Invocation.Name == "stop" || progress.Invocation.Name == "remove" {
 		if err := m.commitLifecycle(task, progress.Invocation.Name); err != nil {
 			return err
 		}

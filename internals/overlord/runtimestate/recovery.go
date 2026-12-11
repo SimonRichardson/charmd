@@ -36,7 +36,7 @@ func (m *Manager) blocked(task *state.Task, running []*state.Task) bool {
 	}
 	var hook string
 	_ = task.Get("hook-name", &hook) // Invalid metadata is diagnosed by the hook handler.
-	if stopping, err := Stopping(task); err == nil && stopping && hook != "stop" {
+	if stopping, err := Stopping(task); err == nil && stopping && hook != "stop" && hook != "remove" {
 		// Queued hooks must reach preparation to finish as skipped work. Pending
 		// uncertain hooks still fail in runHook; they are never replayed.
 		return false

@@ -95,6 +95,8 @@ func (s *daemonSuite) TestPostCharmsRejectsInvalidRequest(c *tc.C) {
 	d := New(o)
 	for _, body := range []string{
 		`{"action":`,
+		`{"action":"unknown"}`,
+		`{"action":"remove","sha256":"bad"}`,
 		`{"action":"remove","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,
 		`{"action":"install","sha256":"bad"}`,
 		`{"action":"stop","sha256":"bad"}`,
@@ -122,6 +124,14 @@ func (s *daemonSuite) TestPostCharmsRejectsInvalidRequest(c *tc.C) {
 }
 
 func (s *daemonSuite) TestPostCharmsStopIsDurableAndIdempotent(c *tc.C) {
+	s.testPostCharmsTeardown(c, "stop")
+}
+
+func (s *daemonSuite) TestPostCharmsRemoveIsDurableAndIdempotent(c *tc.C) {
+	s.testPostCharmsTeardown(c, "remove")
+}
+
+func (s *daemonSuite) testPostCharmsTeardown(c *tc.C, action string) {
 	o := newOverlord(c)
 	defer o.Stop()
 	st := o.State()
@@ -136,11 +146,33 @@ func (s *daemonSuite) TestPostCharmsStopIsDurableAndIdempotent(c *tc.C) {
 	install.SetStatus(state.DoneStatus)
 	st.Unlock()
 	d := New(o)
+	predecessor := install
+	wantChanges := 2
+	if action == "remove" {
+		recorder := httptest.NewRecorder()
+		d.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/charms", strings.NewReader(
+			`{"action":"remove","sha256":"`+checksum+`"}`)))
+		c.Check(recorder.Code, tc.Equals, http.StatusBadRequest)
+		c.Check(strings.Contains(recorder.Body.String(), "must be stopped successfully"), tc.Equals, true)
+		st.Lock()
+		c.Check(st.Changes(), tc.HasLen, 1)
+		st.Unlock()
+		stopChange, err := o.RuntimeManager().StopCharm(checksum)
+		c.Assert(err, tc.IsNil)
+		st.Lock()
+		predecessor = stopChange.Tasks()[0]
+		predecessor.SetStatus(state.DoneStatus)
+		st.Set("charm-lifecycle-"+install.ID(), map[string]any{
+			"stop-requested": true, "stop-task": predecessor.ID(), "stopped": true,
+		})
+		st.Unlock()
+		wantChanges = 3
+	}
 	var first string
 	for range 2 {
 		recorder := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/v1/charms", strings.NewReader(
-			`{"action":"stop","sha256":"`+checksum+`"}`))
+			`{"action":"`+action+`","sha256":"`+checksum+`"}`))
 		d.Handler().ServeHTTP(recorder, req)
 		c.Assert(recorder.Code, tc.Equals, http.StatusAccepted)
 		var response struct{ Change string }
@@ -152,13 +184,18 @@ func (s *daemonSuite) TestPostCharmsStopIsDurableAndIdempotent(c *tc.C) {
 	}
 	st.Lock()
 	defer st.Unlock()
-	c.Check(st.Changes(), tc.HasLen, 2)
+	c.Check(st.Changes(), tc.HasLen, wantChanges)
 	change := st.Change(first)
 	c.Assert(change, tc.NotNil)
-	c.Check(change.Kind(), tc.Equals, "stop-charm")
+	c.Check(change.Kind(), tc.Equals, action+"-charm")
 	c.Assert(change.Tasks(), tc.HasLen, 1)
 	c.Check(change.Tasks()[0].Kind(), tc.Equals, runtimestate.RunHookTask)
-	c.Check(change.Tasks()[0].WaitTasks(), tc.DeepEquals, []*state.Task{install})
+	c.Check(change.Tasks()[0].WaitTasks(), tc.DeepEquals, []*state.Task{predecessor})
+	if action == "remove" {
+		var name string
+		c.Assert(change.Tasks()[0].Get("hook-name", &name), tc.IsNil)
+		c.Check(name, tc.Equals, "remove")
+	}
 	stopping, err := runtimestate.Stopping(install)
 	c.Assert(err, tc.IsNil)
 	c.Check(stopping, tc.Equals, true)

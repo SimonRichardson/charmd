@@ -23,6 +23,8 @@ func v1PostCharms(command *Command, request *http.Request) Response {
 		change, err = command.d.overlord.CharmManager().Install(payload.SHA256)
 	case "stop":
 		change, err = command.d.overlord.RuntimeManager().StopCharm(payload.SHA256)
+	case "remove":
+		change, err = command.d.overlord.RuntimeManager().RemoveCharm(payload.SHA256)
 	default:
 		return BadRequest("invalid action %q", payload.Action)
 	}

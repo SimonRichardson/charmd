@@ -43,7 +43,7 @@ class Daemon:
             charm.writestr("metadata.yaml", "name: spread-test\n")
             charm.writestr("config.yaml", "options:\n  status:\n    type: string\n    default: world\n")
             scripts = ["dispatch"] if dispatch else ["hooks/" + hook for hook in
-                       ("install", "leader-elected", "config-changed", "start", "update-status", "stop")]
+                       ("install", "leader-elected", "config-changed", "start", "update-status", "stop", "remove")]
             for name in scripts:
                 info = zipfile.ZipInfo(name)
                 info.external_attr = 0o100755 << 16
@@ -153,6 +153,12 @@ class Daemon:
     def stop_charm(self):
         """Submit lifecycle stop through the shipped CLI, independently of daemon stop."""
         output = subprocess.check_output([self.binary, "stop", self.checksum],
+            env={**os.environ, "CHARMD": str(self.root)}, text=True)
+        return output.split()[1]
+
+    def remove_charm(self):
+        """Request removal after explicit stop has completed successfully."""
+        output = subprocess.check_output([self.binary, "remove", self.checksum],
             env={**os.environ, "CHARMD": str(self.root)}, text=True)
         return output.split()[1]
 

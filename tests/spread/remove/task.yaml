@@ -1,0 +1,5 @@
+summary: Explicit remove requires successful stop and durably finishes hook teardown
+variants: [dispatch, standalone, unstarted, missing, failure, stop-failure, stop-running, canceled, interrupted, queued, executed, committed]
+kill-timeout: 5s
+execute: |
+  python3 scenario.py "$SPREAD_VARIANT"

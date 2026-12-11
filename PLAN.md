@@ -47,14 +47,14 @@ The repository already provides:
   dependent `fetch-charm` and `install-charm` tasks.
 - A hook-oriented `Runtime.RunHook` interface and an in-tree legacy adapter,
   currently selected by the overlord, that executes `install`, `leader-elected`,
-  `config-changed`, `start`, and `update-status` in separate subprocesses.
+  `config-changed`, `start`, `update-status`, and `stop` in separate subprocesses.
 - Per-invocation hook tools for configuration, leadership, logging, and status,
   with configuration/leadership snapshots and locally persisted hook results.
 - Configuration and leadership service clients with HTTP/SSE and local YAML
   sources, plus manager-owned subscriptions and durable notification handling.
 - Durable hook phases, commit-only recovery, interruption/error gates, and
   startup state that schedules start after the first successful configuration,
-  and manager-owned periodic update-status scheduling.
+  manager-owned periodic update-status scheduling, and durable terminal stop intent.
 - Go lifecycle/recovery tests, LXD-backed Spread scenarios, and a manual LXC
   helper. See [tests/spread/README.md](tests/spread/README.md) for scenario scope.
 
@@ -122,6 +122,26 @@ reference and current integration boundaries.
 
 The order establishes dependencies. Within a milestone, implement small,
 verifiable slices. Check items only when their outcomes have been demonstrated.
+
+### Local adapter slice: explicit stop
+
+The local adapter supports `charmd stop <sha256>` through the same
+CLI/client/HTTP/change architecture as install. This is a terminal local-adapter
+transition for the latest successful installation, not removal, artifact deletion,
+or resident-process supervision.
+
+- [x] Persist stop intent and a single stop change/task atomically; repeated
+  requests return that change, including after failure or restart.
+- [x] Finish active hooks, quiesce queued config/leadership/start/status work, and
+  run stop only if startup actually succeeded. Preserve existing hook-error gates.
+- [x] Verify teardown ordering, snapshots, failure, cancellation, uncertain
+  interruption, commit-only recovery, and no normal-work resurrection on restart.
+- [x] Exercise the CLI and real daemon in Spread variants limited to five seconds.
+
+**Acceptance:** Stop is manager-owned bounded work using shared state and the
+runner. A successful stop remains stopped across daemon restart and later service
+notifications; an unstarted installation is stopped without invoking charm code.
+Daemon shutdown alone never requests charm stop. See `DESIGN.md` for the contract.
 
 ### 1. Establish the Juju and Pebble baselines
 

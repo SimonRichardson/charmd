@@ -35,6 +35,7 @@ type hookState struct {
 	Step       hookStep            `json:"step"`
 	Invocation invocation          `json:"invocation"`
 	Result     charmRuntime.Result `json:"result"`
+	Skipped    bool                `json:"skipped,omitempty"`
 }
 
 // readHookState reads progress under the state lock; older unstarted tasks are queued.
@@ -70,6 +71,9 @@ func HookStarted(task *state.Task) bool {
 func (m *Manager) prepareHook(ctx context.Context, task *state.Task) (invocation, error) {
 	m.state.Lock()
 	input, err := hookInputs(task)
+	if err == nil {
+		input, err = m.prepareLifecycleHook(task, input)
+	}
 	if err == nil {
 		m.observeStatus(task)
 	}
@@ -122,9 +126,23 @@ func (m *Manager) executeHook(task *state.Task, tomb *tomb.Tomb) error {
 	if ctx.Err() != nil {
 		return &state.Retry{Reason: "hook preparation was canceled"}
 	}
-	progress := hookState{Step: hookPending, Invocation: input}
+	// Preparation releases state for service I/O. Stop may have been requested
+	// meanwhile, so fence queued work atomically with its execution checkpoint.
+	m.state.Lock()
 	if !skip {
-		m.saveHookState(task, progress)
+		input, err = m.prepareLifecycleHook(task, input)
+		skip = errors.Is(err, ErrSkipHook)
+	}
+	if err != nil && !skip {
+		m.state.Unlock()
+		return err
+	}
+	progress := hookState{Step: hookPending, Invocation: input, Skipped: skip}
+	if !skip {
+		task.Set("hook-state", progress)
+	}
+	m.state.Unlock()
+	if !skip {
 		// A durable Pending checkpoint must exist before the charm can change the
 		// system. Runtime I/O and hookd calls run without the shared state lock.
 		output := taskOutput{state: m.state, task: task}
@@ -168,8 +186,10 @@ func (m *Manager) commitHook(task *state.Task, progress hookState) error {
 	}
 	m.state.Lock()
 	defer m.state.Unlock()
-	if err := m.commitLifecycle(task, progress.Invocation.Name); err != nil {
-		return err
+	if !progress.Skipped || progress.Invocation.Name == "stop" {
+		if err := m.commitLifecycle(task, progress.Invocation.Name); err != nil {
+			return err
+		}
 	}
 	task.Set("charm-install-path", progress.Invocation.Dir)
 	task.Set("hook-config", progress.Invocation.Config)

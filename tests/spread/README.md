@@ -11,6 +11,13 @@ ordinary-work priority and tick consumption, unprepared-tick loss on restart,
 and commit-only recovery variants. Every variant
 has a five-second execution timeout and advances a controlled clock instantly.
 
+Run `spread -v tests/spread/stop` for explicit stop through the CLI, with dispatch
+and standalone handlers, missing handlers, unstarted and actively starting charms,
+queued-work quiescence, failure/prior-error gates, cancellation/interruption, and
+queued/executed/committed recovery. Each variant also has a five-second execution
+timeout. These scenarios verify uniter stop workload-status semantics and persistent
+stop intent across daemon restart and later configuration/leadership notifications.
+
 Spread builds the current charmd source into a static Linux binary on the host
 and runs it in an isolated Ubuntu 24.04 container of the same architecture.
 Guests need Python 3, which is included in the Ubuntu image. No charm download
@@ -37,6 +44,8 @@ hook histories and terminal change statuses, including:
 - Periodic update-status using the latest successful configuration, serialized
   with queued config hooks, resetting timer state on restart, pausing on error, and
   recovering queued/uncertain/executed/committed work without duplicate updates.
+- Explicit stop waiting for active work, quiescing queued hooks, preserving terminal
+  intent across restart, and setting maintenance before and after the stop hook.
 
 A shared nonblocking file lock detects overlapping hooks. Gate files let the
 leadership scenario queue work while a hook is demonstrably running. Polls have

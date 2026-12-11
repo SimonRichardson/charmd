@@ -16,6 +16,7 @@ import (
 
 const changesUsage = "usage: charmd changes\n       charmd tasks <change-id>\n" +
 	"       charmd install <sha256>\n" +
+	"       charmd stop <sha256>\n" +
 	"       charmd notice|notices|okay\n"
 
 // RunWithClient parses and executes the supported changes commands through api.
@@ -35,7 +36,7 @@ func RunWithSocket(args []string, api *client.Client, socketPath string, out, er
 		return runChanges(args[1:], api, out, errOut)
 	case "tasks":
 		return runTasks(args[1:], api, out)
-	case "install", "notice", "notices", "okay":
+	case "install", "stop", "notice", "notices", "okay":
 		previousOut, previousErr := Stdout, Stderr
 		Stdout, Stderr = out, errOut
 		defer func() { Stdout, Stderr = previousOut, previousErr }()

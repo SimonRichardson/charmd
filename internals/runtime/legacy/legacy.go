@@ -25,7 +25,7 @@ type Runtime struct {
 // RunHook prepares an invocation context and delegates hook execution to its runner.
 func (r *Runtime) RunHook(ctx context.Context, hook charmRuntime.Hook) (charmRuntime.Result, error) {
 	switch hook.Name {
-	case "install", "config-changed", "leader-elected", "start", "update-status":
+	case "install", "config-changed", "leader-elected", "start", "update-status", "stop":
 	default:
 		return charmRuntime.Result{}, fmt.Errorf("unsupported legacy hook %q", hook.Name)
 	}
@@ -57,6 +57,16 @@ func (r *Runtime) RunHook(ctx context.Context, hook charmRuntime.Hook) (charmRun
 		return charmRuntime.Result{}, err
 	}
 	hookContext.leader = hook.Leader
+	// Juju's operation.runHook beforeHook/afterHook own stop's workload status.
+	// A successful stop overrides charm status changes, including a missing hook.
+	if hook.Name == "stop" {
+		hookContext.SetStatus(charmRuntime.Status{Status: "maintenance", Message: "stopping charm software"})
+	}
 	runner := NewRunner(hookContext, dir, r.Executable, r.Executor)
-	return runner.RunHook(ctx, hook)
+	result, err := runner.RunHook(ctx, hook)
+	if hook.Name == "stop" && err == nil {
+		hookContext.SetStatus(charmRuntime.Status{Status: "maintenance"})
+		result = hookContext.Result()
+	}
+	return result, err
 }

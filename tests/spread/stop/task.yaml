@@ -1,0 +1,5 @@
+summary: Explicit CLI stop matches uniter hook semantics and durably quiesces normal work
+variants: [dispatch, standalone, unstarted, active-start, missing, failure, prior-error, canceled, interrupted, queued, executed, committed]
+kill-timeout: 5s
+execute: |
+  python3 scenario.py "$SPREAD_VARIANT"

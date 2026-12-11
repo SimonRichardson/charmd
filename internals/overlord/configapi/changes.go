@@ -57,6 +57,14 @@ func (m *Manager) Ensure() error {
 		if install == nil {
 			continue
 		}
+		stopping, err := runtimestate.Stopping(install)
+		if err != nil {
+			return err
+		}
+		if stopping {
+			delete(events, checksum)
+			continue
+		}
 		for range count {
 			change := m.state.NewChange("change-config", fmt.Sprintf("Apply config for charm %q", checksum))
 			fetch := m.state.NewTask(FetchConfigTask, "Fetch charm configuration")
@@ -90,6 +98,18 @@ func (m *Manager) fetchConfig(task *state.Task, tomb *tomb.Tomb) error {
 			err = fmt.Errorf("config installation task %q is missing", installID)
 		} else {
 			err = install.Get("charm-install-path", &dir)
+		}
+	}
+	// Queued fetches finish without service I/O once teardown owns the instance.
+	// The dependent hook still passes through the durable skip journal.
+	if err == nil {
+		var stopping bool
+		stopping, err = runtimestate.Stopping(task)
+		if err == nil && stopping {
+			task.Set("charm-install-path", dir)
+			task.Set("hook-config", map[string]any(nil))
+			m.state.Unlock()
+			return nil
 		}
 	}
 	m.state.Unlock()

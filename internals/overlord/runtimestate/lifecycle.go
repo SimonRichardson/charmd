@@ -14,6 +14,9 @@ type lifecycle struct {
 	Started          bool   `json:"started"`
 	StartTask        string `json:"start-task,omitempty"`
 	UpdateStatusTask string `json:"update-status-task,omitempty"`
+	StopRequested    bool   `json:"stop-requested,omitempty"`
+	StopTask         string `json:"stop-task,omitempty"`
+	Stopped          bool   `json:"stopped,omitempty"`
 }
 
 // installationID follows older dependency chains when an explicit identity is absent.
@@ -51,7 +54,7 @@ func (m *Manager) readLifecycle(id string) (lifecycle, error) {
 // commitLifecycle schedules start with the first successful config commit. The
 // caller holds state; periodic timer progress is independent of lifecycle commits.
 func (m *Manager) commitLifecycle(task *state.Task, name string) error {
-	if name != "install" && name != "config-changed" && name != "start" && name != "update-status" {
+	if name != "install" && name != "config-changed" && name != "start" && name != "update-status" && name != "stop" {
 		return nil
 	}
 	id, err := installationID(task)
@@ -71,7 +74,7 @@ func (m *Manager) commitLifecycle(task *state.Task, name string) error {
 			return fmt.Errorf("configuration cannot start an incomplete installation")
 		}
 		current.Installed = true
-		if !current.Started && current.StartTask == "" {
+		if !current.StopRequested && !current.Started && current.StartTask == "" {
 			start := HookTask(m.state, task, "start")
 			start.Set("hook-install-task", id)
 			task.Change().AddTask(start)
@@ -83,6 +86,11 @@ func (m *Manager) commitLifecycle(task *state.Task, name string) error {
 			return fmt.Errorf("start hook does not belong to the pending startup")
 		}
 		current.Started = true
+	case "stop":
+		if !current.StopRequested || current.StopTask != task.ID() {
+			return fmt.Errorf("stop hook does not belong to the requested teardown")
+		}
+		current.Stopped = true
 	}
 	task.Set("hook-install-task", id)
 	m.state.Set("charm-lifecycle-"+id, current)

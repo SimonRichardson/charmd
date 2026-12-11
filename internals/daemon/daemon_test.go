@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/canonical/tc"
@@ -16,6 +17,7 @@ import (
 	"github.com/SimonRichardson/charmd/internals/leadershipapi"
 	"github.com/SimonRichardson/charmd/internals/overlord"
 	"github.com/SimonRichardson/charmd/internals/overlord/charmstate"
+	"github.com/SimonRichardson/charmd/internals/overlord/runtimestate"
 	"github.com/SimonRichardson/charmd/internals/overlord/state"
 )
 
@@ -95,6 +97,8 @@ func (s *daemonSuite) TestPostCharmsRejectsInvalidRequest(c *tc.C) {
 		`{"action":`,
 		`{"action":"remove","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,
 		`{"action":"install","sha256":"bad"}`,
+		`{"action":"stop","sha256":"bad"}`,
+		`{"action":"stop","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}`,
 	} {
 		recorder := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/v1/charms", bytes.NewBufferString(body))
@@ -115,6 +119,49 @@ func (s *daemonSuite) TestPostCharmsRejectsInvalidRequest(c *tc.C) {
 	defer st.Unlock()
 	c.Check(st.Changes(), tc.HasLen, 0)
 	c.Check(st.TaskCount(), tc.Equals, 0)
+}
+
+func (s *daemonSuite) TestPostCharmsStopIsDurableAndIdempotent(c *tc.C) {
+	o := newOverlord(c)
+	defer o.Stop()
+	st := o.State()
+	checksum := strings.Repeat("a", 64)
+	st.Lock()
+	unpack := st.NewTask("unpack", "Unpacked charm")
+	unpack.Set("charm-install-path", "/charm")
+	unpack.Set("charm-sha256", checksum)
+	unpack.SetStatus(state.DoneStatus)
+	install := runtimestate.InstallTask(st, unpack)
+	st.NewChange("install", "Installed charm").AddTask(install)
+	install.SetStatus(state.DoneStatus)
+	st.Unlock()
+	d := New(o)
+	var first string
+	for range 2 {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/charms", strings.NewReader(
+			`{"action":"stop","sha256":"`+checksum+`"}`))
+		d.Handler().ServeHTTP(recorder, req)
+		c.Assert(recorder.Code, tc.Equals, http.StatusAccepted)
+		var response struct{ Change string }
+		c.Assert(json.NewDecoder(recorder.Body).Decode(&response), tc.IsNil)
+		if first == "" {
+			first = response.Change
+		}
+		c.Check(response.Change, tc.Equals, first)
+	}
+	st.Lock()
+	defer st.Unlock()
+	c.Check(st.Changes(), tc.HasLen, 2)
+	change := st.Change(first)
+	c.Assert(change, tc.NotNil)
+	c.Check(change.Kind(), tc.Equals, "stop-charm")
+	c.Assert(change.Tasks(), tc.HasLen, 1)
+	c.Check(change.Tasks()[0].Kind(), tc.Equals, runtimestate.RunHookTask)
+	c.Check(change.Tasks()[0].WaitTasks(), tc.DeepEquals, []*state.Task{install})
+	stopping, err := runtimestate.Stopping(install)
+	c.Assert(err, tc.IsNil)
+	c.Check(stopping, tc.Equals, true)
 }
 
 func newOverlord(c *tc.C) *overlord.Overlord {

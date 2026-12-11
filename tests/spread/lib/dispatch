@@ -23,6 +23,11 @@ except BlockingIOError:
 
 (root / "hook.pid").write_text(str(os.getpid()))
 
+if hook == "stop":
+    # Uniter's beforeHook sets maintenance; afterHook must later override the
+    # active status this fixture sets at the end of every successful invocation.
+    assert subprocess.check_output(["status-get"], text=True).strip() == "maintenance"
+
 # Read through hookd on both sides of a gate to detect changing hook contexts.
 leader = subprocess.check_output(["is-leader"], text=True).strip()
 status = subprocess.check_output(["config-get", "status"], text=True).strip()

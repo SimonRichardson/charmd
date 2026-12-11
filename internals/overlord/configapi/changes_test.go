@@ -20,6 +20,41 @@ type changesSuite struct{}
 
 var _ = tc.InternalSuite(&changesSuite{})
 
+// Teardown consumes notifications and drains old fetches without contacting config.
+func (*changesSuite) TestStopQuiescesNotificationsAndQueuedFetch(c *tc.C) {
+	st := state.New(nil)
+	runner := state.NewTaskRunner(st)
+	defer runner.Stop()
+	client := &fakeClient{err: errors.New("config is unavailable")}
+	manager := NewManager(st, runner, client)
+	defer manager.Stop()
+	runtime := runtimestate.NewManager(st, runner, runtimeFunc(func(context.Context, charmRuntime.Hook) (charmRuntime.Result, error) {
+		c.Error("unstarted stopping charm executed a hook")
+		return charmRuntime.Result{}, nil
+	}))
+	checksum := strings.Repeat("a", 64)
+	st.Lock()
+	installed(st, checksum, "/charm")
+	st.Unlock()
+	manager.changed(checksum)
+	c.Assert(manager.Ensure(), tc.IsNil) // Fetch/config work exists before stop.
+	_, err := runtime.StopCharm(checksum)
+	c.Assert(err, tc.IsNil)
+	manager.changed(checksum)
+	manager.changed(checksum)
+	settle(c, manager, runner)
+	c.Check(client.gets, tc.Equals, 0)
+	st.Lock()
+	defer st.Unlock()
+	events, err := pendingEvents(st)
+	c.Assert(err, tc.IsNil)
+	c.Check(events, tc.HasLen, 0)
+	c.Check(st.Changes(), tc.HasLen, 3)
+	for _, change := range st.Changes() {
+		c.Check(change.Status(), tc.Equals, state.DoneStatus)
+	}
+}
+
 // TestEveryNotificationCreatesChange verifies the service owns value comparison:
 // even identical snapshots produce separate changes and config-changed hooks.
 func (*changesSuite) TestEveryNotificationCreatesChange(c *tc.C) {

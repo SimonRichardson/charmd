@@ -21,7 +21,11 @@ func (f *hookFixture) queueConfig(value string) *state.Task {
 	defer f.st.Unlock()
 	fetch := f.st.NewTask("fetch-config", "Completed config snapshot")
 	fetch.Set("charm-install-path", "/original/charm")
-	fetch.Set("charm-sha256", "charm")
+	var checksum string
+	if err := f.task.Get("charm-sha256", &checksum); err != nil {
+		panic(err)
+	}
+	fetch.Set("charm-sha256", checksum)
 	fetch.Set("install-task", f.task.ID())
 	fetch.Set("hook-config", map[string]any{"status": value})
 	fetch.WaitFor(f.task)

@@ -7,7 +7,7 @@ The goal is a Pebble-aligned persistent charm runtime for Juju 4.1, retaining
 the existing uniter as the legacy path. Resident charm execution is planned;
 the current implementation installs archives and runs a local legacy hook
 adapter with config/leadership notifications, startup ordering, periodic
-`update-status`, and recovery.
+`update-status`, explicit stop, and recovery.
 That adapter launches a subprocess per hook and is distinct from the existing
 Juju uniter.
 
@@ -156,12 +156,28 @@ an interval-update boundary for that integration.
 See [DESIGN.md](DESIGN.md#periodic-update-status) for recovery and older-checkpoint
 behaviour.
 
+Stop the latest successful installation with `charmd stop <sha256>`, or post
+`{"action":"stop","sha256":"<sha256>"}` to `/v1/charms`. Like install, this
+returns an asynchronous change ID; inspect it using `charmd tasks <change-id>`.
+Repeated stop requests return the original change, including on failure.
+
+Stop persists terminal intent, lets an active hook finish, and quiesces queued
+and future ordinary hooks. It invokes `stop` only if `start` succeeded. Following
+Juju's uniter hook semantics, workload status is set to `maintenance: stopping charm
+software` before stop and becomes `maintenance` with an empty message on success,
+including a missing hook. Successful commit records stopped without clearing
+started. Existing hook errors still gate teardown. Restart does not resume normal
+hooks or replay an uncertain stop. Daemon shutdown alone does not request charm
+stop; archives and files remain available. See
+[DESIGN.md](DESIGN.md#explicit-stop-local-adapter-contract) for the local contract.
+
 The CLI uses Pebble-style command names and table layouts:
 
 ```text
 charmd changes
 charmd tasks <change-id>
 charmd install <sha256>
+charmd stop <sha256>
 charmd notices [--type TYPE] [--key KEY] [--timeout DURATION]
 charmd notice <id>
 charmd notice <type> <key>

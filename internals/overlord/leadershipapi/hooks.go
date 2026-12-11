@@ -35,7 +35,7 @@ func (m *Manager) HookLeadership(ctx context.Context, task *state.Task) (bool, e
 	if name == "leader-elected" && (!leader || epoch != m.epoch(checksum)) {
 		return false, runtimestate.ErrSkipHook
 	}
-	if name == "install" || name == "leader-elected" {
+	if name == "install" || name == "leader-elected" || name == "stop" {
 		return leader, nil
 	}
 	var install *state.Task
@@ -46,7 +46,9 @@ func (m *Manager) HookLeadership(ctx context.Context, task *state.Task) (bool, e
 		}
 	}
 	if install != nil {
-		m.reconcile(checksum, install)
+		if err := m.reconcile(checksum, install); err != nil {
+			return false, err
+		}
 	}
 	if leader && m.pending(checksum) != nil {
 		return false, &state.Retry{Reason: "leadership hook must complete first"}

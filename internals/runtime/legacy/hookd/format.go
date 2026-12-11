@@ -3,8 +3,9 @@ package hookd
 import (
 	"encoding/json"
 	"fmt"
-	"gopkg.in/yaml.v3"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // formatOutput renders hook-tool values as smart text, JSON, or YAML.
@@ -23,7 +24,7 @@ func formatOutput(format string, value any) ([]byte, error) {
 		case map[string]any:
 			return yaml.Marshal(value)
 		}
-		return []byte(fmt.Sprintln(value)), nil
+		return fmt.Appendln(nil, value), nil
 	default:
 		return nil, fmt.Errorf("unsupported output format %q", format)
 	}

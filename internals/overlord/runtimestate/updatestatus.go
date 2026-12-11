@@ -120,7 +120,15 @@ func (m *Manager) Ensure() error {
 	now := m.now()
 	installs := m.latestInstalls()
 	for _, install := range installs {
-		m.timerFor(install.ID())
+		stopping, err := Stopping(install)
+		if err != nil {
+			return err
+		}
+		if stopping {
+			delete(m.timers, install.ID())
+		} else {
+			m.timerFor(install.ID())
+		}
 	}
 	// Start observing a new local unit while its archive/install work is still
 	// pending, just as Juju starts its remote watcher before lifecycle hooks.
@@ -139,14 +147,14 @@ func (m *Manager) Ensure() error {
 		m.scheduleStatus(timer.next.Sub(now))
 	}
 	for checksum, install := range installs {
-		timer := m.timerFor(install.ID())
 		current, err := m.readLifecycle(install.ID())
 		if err != nil {
 			return err
 		}
-		if !current.Started {
+		if current.StopRequested || !current.Started {
 			continue
 		}
+		timer := m.timerFor(install.ID())
 		if timer.version == timer.consumed {
 			continue
 		}
@@ -198,24 +206,7 @@ func (m *Manager) prepareUpdateStatus(task *state.Task, input invocation) (invoc
 	if progress.Invocation.Name == "" && timer.version == timer.consumed {
 		return input, ErrSkipHook
 	}
-	var latest *state.Task
-	for _, candidate := range m.state.Tasks() {
-		var name string
-		if candidate.Kind() != RunHookTask || candidate.Status() != state.DoneStatus ||
-			candidate.Get("hook-name", &name) != nil || name != "config-changed" {
-			continue
-		}
-		candidateID, err := installationID(candidate)
-		if err == nil && candidateID == id && (latest == nil || candidate.ReadyTime().After(latest.ReadyTime())) {
-			latest = candidate
-		}
-	}
-	if latest != nil {
-		if err := latest.Get("hook-config", &input.Config); err != nil {
-			return input, err
-		}
-	}
-	return input, nil
+	return m.latestConfig(id, input)
 }
 
 // statusWaiting gives ordinary work priority over an unprepared idle update.

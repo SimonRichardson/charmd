@@ -36,6 +36,9 @@ func (m *Manager) blocked(task *state.Task, _ []*state.Task) bool {
 	var name, checksum string
 	task.Get("hook-name", &name)
 	task.Get("charm-sha256", &checksum)
+	if stopping, err := runtimestate.Stopping(task); err == nil && stopping && name != "stop" {
+		return false // Let queued ordinary/election work reach its skip journal.
+	}
 	if name == "install" || name == "leader-elected" || checksum == "" {
 		return false
 	}
@@ -77,28 +80,38 @@ func (m *Manager) Ensure() error {
 		}
 	}
 	for checksum, install := range installs {
-		m.reconcile(checksum, install)
+		if err := m.reconcile(checksum, install); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // reconcile creates at most one outstanding election. The caller holds state.
-func (m *Manager) reconcile(checksum string, install *state.Task) {
+func (m *Manager) reconcile(checksum string, install *state.Task) error {
+	stopping, err := runtimestate.Stopping(install)
+	if err != nil {
+		return err
+	}
+	if stopping {
+		return nil
+	}
 	var leader, accepted bool
 	m.state.Get("leadership-current-"+checksum, &leader)
 	m.state.Get("leadership-accepted-"+checksum, &accepted)
 	if !leader {
 		m.state.Set("leadership-accepted-"+checksum, false)
-		return
+		return nil
 	}
 	if accepted || m.pending(checksum) != nil {
-		return
+		return nil
 	}
 	change := m.state.NewChange("change-leadership", fmt.Sprintf("Accept leadership for charm %q", checksum))
 	hook := runtimestate.HookTask(m.state, m.predecessor(checksum, install), "leader-elected")
 	hook.Set("leadership-epoch", m.epoch(checksum))
 	change.AddTask(hook)
 	m.state.EnsureBefore(0)
+	return nil
 }
 
 // predecessor carries the latest successful configuration into election hooks.

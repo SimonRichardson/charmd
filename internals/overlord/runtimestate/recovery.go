@@ -31,6 +31,16 @@ func (m *Manager) blocked(task *state.Task, running []*state.Task) bool {
 	if HookExecuted(task) {
 		return false
 	}
+	if m.stopWaiting(task) {
+		return true
+	}
+	var hook string
+	task.Get("hook-name", &hook)
+	if stopping, err := Stopping(task); err == nil && stopping && hook != "stop" {
+		// Queued hooks must reach preparation to finish as skipped work. Pending
+		// uncertain hooks still fail in runHook; they are never replayed.
+		return false
+	}
 	if m.startPending(task) {
 		return true
 	}

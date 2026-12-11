@@ -14,8 +14,8 @@ use changes and tasks; ongoing charm-process supervision belongs to managers.
 
 The current implementation obtains, verifies, and unpacks SHA-256-addressed
 archives, then runs a local legacy hook adapter. It supports install,
-configuration, leadership, startup, and periodic status hooks with durable
-recovery. Each hook still executes as a separate subprocess; this is not resident
+configuration, leadership, startup, periodic status, and explicit stop hooks with
+durable recovery. Each hook still executes as a separate subprocess; this is not resident
 charm execution or the existing Juju uniter. Resident supervision and Juju
 agent/controller integration are not implemented yet.
 
@@ -168,7 +168,7 @@ Overlord
   |-- State: changes, tasks, notices, and custom data
   |     `-- file backend: atomic JSON checkpoints
   |-- CharmManager: install planning and charm task handlers
-  |-- RuntimeManager: serialized hooks, durable phases, transient update-status timers
+  |-- RuntimeManager: serialized hooks, durable phases, periodic timers, terminal stop
   |-- ConfigManager: subscriptions, config fetches, and config changes
   |-- LeadershipManager: subscriptions, snapshots, and election gates
   `-- TaskRunner: bounded task execution for the managers above
@@ -298,7 +298,7 @@ invocation receives a fresh context, configuration defaults overlaid with a
 service snapshot, and a fixed leadership snapshot. Hook discovery prefers an
 executable `dispatch` over `hooks/<name>`; a missing handler is a successful
 no-op. Supported hook names are `install`, `config-changed`, `leader-elected`,
-`start`, and `update-status`.
+`start`, `update-status`, and `stop`.
 
 For each handled hook, the adapter creates temporary tool symlinks and an
 invocation-scoped hookd Unix socket. Tools support `config-get`, `is-leader`,
@@ -392,6 +392,61 @@ does not establish a supported Juju deployment path for the adapter. Policy:
   the current local adapter; timer ticks do not bypass hook errors. Charmd has no
   controller executing-status writes to suppress for update-status.
 
+### Explicit stop (local adapter contract)
+
+`charmd stop <sha256>` submits `POST /v1/charms` with action `stop` through the
+Go client, just as install does. The HTTP handler validates/decodes and delegates
+to the runtime manager. Under the shared state lock the manager selects the latest
+successful installation, records terminal stop intent and its stop task, and
+creates one `stop-charm` change. Repeated requests return the same change, even
+when failed or aborted; they do not authorize another hook attempt. A checksum
+without a successful installation is rejected. A later explicit reinstall creates
+a new installation lifecycle; stopping the old one does not stop the new one.
+
+The behavioural reference is Juju revision
+`e6f3f111e92af9141f3025c2710ae41ca2529093`,
+`internal/worker/uniter/resolver.go` (`nextOp`, `nextOpHookError`) and
+`operation/runhook.go` (`Commit`): teardown follows outstanding hook/error
+resolution, stop runs only after start, and successful commit records stopped.
+Juju's relation teardown precedes stop on unit removal; relations, remove,
+controller lifecycle/status writes and operator resolution are outside this slice.
+
+The inspected Pebble references at
+`075b2c47ba39f157030188b0757829ac377e1ab9` are
+`internals/overlord/servstate/request.go` (`Stop`) and `handlers.go` (`doStop`,
+`serviceForStop`, `serviceData.stop`): manager-owned bounded tasks, shared-state
+request data, serialization, and external work outside the state lock. No source
+is copied. Unlike Pebble's service stop, this operation delivers a charm hook;
+there is no resident process to signal or supervise. Durable terminal intent and
+the existing hook journal define recovery instead of Pebble's process state machine.
+
+- Persist `stop-requested`, `stop-task`, and `stopped` in installation lifecycle
+  state. Intent stays set on failure, cancellation, abort, and uncertain execution.
+- Hooks already durably entered may finish and commit. Hooks still queued are
+  successfully skipped, with an explicit skipped journal flag so they cannot
+  manufacture startup progress. Recheck intent after leadership I/O before
+  checkpointing execution. A config commit after stop intent must not create start.
+- Configuration notifications for the stopping installation are consumed without
+  creating changes, leadership creates no new election hooks, and periodic timers
+  create no further updates. Existing queued hooks can finish as skipped work;
+  known executed hooks still recover commit-only. Existing hook-error gates also
+  apply to stop, including failed current leadership elections.
+- After active work finishes, stop uses the latest successful configuration
+  snapshot and the normal fresh leadership read, without scheduling a new election.
+  If start never succeeded, commit stopped without invoking stop or reading services.
+- Successful stop (including a missing hook) commits stopped once. Uncertain
+  pending execution fails without replay; known success is commit-only. Recognized
+  graceful cancellation retains the adapter's existing queued retry policy.
+- Match uniter `beforeHook`/`afterHook`: the invocation starts with workload status
+  `maintenance` and message `stopping charm software`. Success, including a missing
+  handler, overwrites any charm status with `maintenance` and an empty message.
+  Failure retains the last invocation status. The adapter exposes this through
+  hookd and its durable hook result; controller status reporting remains separate.
+  Stop commit sets `stopped` without clearing `started`, as Juju does.
+- Daemon shutdown only stops managers and handlers; it does not request charm
+  stop. Stop leaves archives, instance files, and history available; remove and
+  resident lifecycle semantics remain separate future work.
+
 ## State, scheduling, and recovery
 
 The overlord owns one `State`. Callers must hold its lock while reading or
@@ -442,7 +497,7 @@ The daemon exposes:
 
 | Endpoint | Operations |
 | --- | --- |
-| `/v1/charms` | Submit an asynchronous install. |
+| `/v1/charms` | Submit an asynchronous install or stop. |
 | `/v1/changes` | List changes, filtered by readiness. |
 | `/v1/changes/{id}` | Inspect or abort a change. |
 | `/v1/changes/{id}/wait` | Wait for a terminal outcome, optionally with a timeout. |
@@ -463,7 +518,7 @@ per-user checks; access to the local socket is their access boundary.
 ## Current scope and next milestones
 
 The implemented local lifecycle includes archive installation, install/config/
-leadership/start/update-status hooks, and hook recovery. Resident charm execution,
+leadership/start/update-status/stop hooks, and hook recovery. Resident charm execution,
 real Juju controller integration, a resident event protocol, relations,
 upgrade/removal operations, and selection of an active charm are not implemented.
 There is also no instance inventory API.

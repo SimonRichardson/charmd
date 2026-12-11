@@ -166,7 +166,7 @@ func (*legacySuite) TestLifecycleHooks(c *tc.C) {
 	c.Assert(err, tc.IsNil)
 
 	runtime := &Runtime{Executable: exe}
-	for _, name := range []string{"install", "config-changed", "leader-elected", "start", "update-status"} {
+	for _, name := range []string{"install", "config-changed", "leader-elected", "start", "update-status", "stop"} {
 		for _, handler := range []string{"dispatch", "hooks/" + name} {
 			dir := charm(c, `
 [ "$JUJU_DISPATCH_PATH" = "hooks/$JUJU_HOOK_NAME" ]
@@ -180,6 +180,33 @@ printf '%s' "$JUJU_HOOK_NAME"
 		}
 		_, err := runtime.RunHook(context.Background(), charmRuntime.Hook{CharmDir: charm(c, "", ""), Name: name})
 		c.Check(err, tc.IsNil)
+	}
+}
+
+// Match uniter beforeHook/afterHook: success overrides charm status, failure does not.
+func (*legacySuite) TestStopWorkloadStatus(c *tc.C) {
+	exe, err := os.Executable()
+	c.Assert(err, tc.IsNil)
+	for _, test := range []struct {
+		script string
+		failed bool
+		status charmRuntime.Status
+	}{
+		{"", false, charmRuntime.Status{Status: "maintenance"}},
+		{`[ "$(status-get)" = maintenance ]; status-set active 'charm override'`, false, charmRuntime.Status{Status: "maintenance"}},
+		{`[ "$(status-get)" = maintenance ]; exit 17`, true, charmRuntime.Status{Status: "maintenance", Message: "stopping charm software"}},
+		{`status-set blocked 'cannot stop'; exit 17`, true, charmRuntime.Status{Status: "blocked", Message: "cannot stop"}},
+	} {
+		handler := "hooks/stop"
+		if test.script == "" {
+			handler = "" // Missing stop is successful, including afterHook status.
+		}
+		result, err := (&Runtime{Executable: exe}).RunHook(context.Background(), charmRuntime.Hook{
+			CharmDir: charm(c, test.script, handler), Name: "stop",
+		})
+		c.Check(err != nil, tc.Equals, test.failed)
+		c.Assert(result.Status, tc.NotNil)
+		c.Check(*result.Status, tc.Equals, test.status)
 	}
 }
 

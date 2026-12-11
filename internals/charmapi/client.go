@@ -74,7 +74,7 @@ func (c *apiClient) GetCharmDownloadInfo(ctx context.Context, checksum string) (
 	if err != nil {
 		return DownloadInfo{}, fmt.Errorf("get charm download info: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		data, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		return DownloadInfo{}, fmt.Errorf(
@@ -164,7 +164,7 @@ func downloadCharm(ctx context.Context, client *http.Client, info DownloadInfo, 
 	if err != nil {
 		return fmt.Errorf("download charm: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("download charm: unexpected HTTP status %s", response.Status)
 	}
@@ -173,10 +173,10 @@ func downloadCharm(ctx context.Context, client *http.Client, info DownloadInfo, 
 		return fmt.Errorf("create temporary charm download: %w", err)
 	}
 	temporaryPath := temporary.Name()
-	defer os.Remove(temporaryPath)
+	defer func() { _ = os.Remove(temporaryPath) }()
 	digest := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(temporary, digest), response.Body); err != nil {
-		temporary.Close()
+		_ = temporary.Close() // Preserve the write error.
 		return fmt.Errorf("write charm download: %w", err)
 	}
 	if err := temporary.Close(); err != nil {

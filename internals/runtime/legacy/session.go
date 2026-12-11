@@ -49,5 +49,5 @@ func (s *session) Close() {
 	if s.server != nil {
 		s.server.Close()
 	}
-	os.RemoveAll(s.paths.ToolsDir)
+	_ = os.RemoveAll(s.paths.ToolsDir)
 }

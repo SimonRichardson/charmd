@@ -482,9 +482,10 @@ func (*updateStatusSuite) TestTickDuringHookRemainsPending(c *tc.C) {
 			f.start(c)
 		}
 		block = true
-		if name == "config-changed" {
+		switch name {
+		case "config-changed":
 			f.queueConfig("slow")
-		} else if name == "update-status" {
+		case "update-status":
 			f.now = f.now.Add(updateStatusInterval)
 			c.Assert(f.manager.Ensure(), tc.IsNil)
 		}

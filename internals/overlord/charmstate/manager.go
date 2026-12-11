@@ -159,7 +159,7 @@ func verifyArchive(archivePath, checksum string) error {
 	if err != nil {
 		return err
 	}
-	defer archive.Close()
+	defer func() { _ = archive.Close() }()
 	digest := sha256.New()
 	if _, err := io.Copy(digest, archive); err != nil {
 		return fmt.Errorf("hash charm archive: %w", err)
@@ -218,12 +218,12 @@ func unpackArchive(archivePath, destination string) error {
 	if err != nil {
 		return fmt.Errorf("open charm archive: %w", err)
 	}
-	defer archive.Close()
+	defer func() { _ = archive.Close() }()
 	temporary, err := os.MkdirTemp(filepath.Dir(destination), "."+filepath.Base(destination)+"-")
 	if err != nil {
 		return fmt.Errorf("create temporary charm installation: %w", err)
 	}
-	defer os.RemoveAll(temporary)
+	defer func() { _ = os.RemoveAll(temporary) }()
 	for _, file := range archive.File {
 		if file.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("charm archive contains symbolic link %q", file.Name)
@@ -254,7 +254,7 @@ func unpackArchive(archivePath, destination string) error {
 				err = closeErr
 			}
 		}
-		reader.Close()
+		_ = reader.Close()
 		if err != nil {
 			return fmt.Errorf("extract charm archive file: %w", err)
 		}

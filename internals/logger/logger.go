@@ -207,7 +207,7 @@ func (l *defaultLogger) Notice(msg string) {
 	if len(msg) == 0 || msg[len(msg)-1] != '\n' {
 		l.buf = append(l.buf, '\n')
 	}
-	l.w.Write(l.buf)
+	_, _ = l.w.Write(l.buf) // Logging cannot report errors through this interface.
 }
 
 // New creates a log.Logger using the given io.Writer and prefix (which is

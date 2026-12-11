@@ -463,7 +463,7 @@ func (cs *taskSuite) TestMethodEntrance(c *tc.C) {
 		func() { t1.SetProgress("", 2, 2) },
 		func() { t1.Logf("") },
 		func() { t1.Errorf("") },
-		func() { t1.UnmarshalJSON(nil) },
+		func() { _ = t1.UnmarshalJSON(nil) },
 		func() { t1.SetProgress("", 1, 1) },
 		func() { t1.JoinLane(1) },
 		func() { t1.AccumulateDoingTime(1) },
@@ -473,12 +473,12 @@ func (cs *taskSuite) TestMethodEntrance(c *tc.C) {
 	reads := []func(){
 		func() { t1.Status() },
 		func() { t1.IsClean() },
-		func() { t1.Get("a", nil) },
+		func() { _ = t1.Get("a", nil) },
 		func() { t1.WaitTasks() },
 		func() { t1.HaltTasks() },
 		func() { t1.Progress() },
 		func() { t1.Log() },
-		func() { t1.MarshalJSON() },
+		func() { _, _ = t1.MarshalJSON() },
 		func() { t1.Progress() },
 		func() { t1.SetProgress("", 0, 1) },
 		func() { t1.Lanes() },
@@ -495,7 +495,7 @@ func (cs *taskSuite) TestMethodEntrance(c *tc.C) {
 
 	for i, f := range writes {
 		st.Lock()
-		st.Unlock() //lint:ignore SA2001 empty critical section
+		st.Unlock() //nolint:staticcheck // Unlock checkpoints state and resets the modified flag.
 		c.Assert(st.Modified(), tc.Equals, false)
 
 		c.Logf("Testing write function #%d", i)

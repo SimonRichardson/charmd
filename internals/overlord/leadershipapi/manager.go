@@ -155,10 +155,10 @@ func (m *Manager) refresh() error {
 // finish, but its completion cannot acknowledge a later election. State is locked.
 func (m *Manager) setCurrent(checksum string, leader bool) {
 	var previous bool
-	m.state.Get("leadership-current-"+checksum, &previous)
+	_ = m.state.Get("leadership-current-"+checksum, &previous) // Unknown authority defaults to false.
 	if previous && !leader {
 		var epoch int
-		m.state.Get("leadership-epoch-"+checksum, &epoch)
+		_ = m.state.Get("leadership-epoch-"+checksum, &epoch) // Missing generations start at zero.
 		m.state.Set("leadership-epoch-"+checksum, epoch+1)
 	}
 	m.state.Set("leadership-current-"+checksum, leader)
@@ -171,6 +171,6 @@ func (m *Manager) setCurrent(checksum string, leader bool) {
 // The caller holds state.
 func (m *Manager) epoch(checksum string) int {
 	var epoch int
-	m.state.Get("leadership-epoch-"+checksum, &epoch)
+	_ = m.state.Get("leadership-epoch-"+checksum, &epoch) // Missing generations start at zero.
 	return epoch
 }

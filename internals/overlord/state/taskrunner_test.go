@@ -65,7 +65,7 @@ func (b *stateBackend) NeedsCheckpoint() bool {
 func ensureChange(c *tc.C, r *state.TaskRunner, sb *stateBackend, chg *state.Change) {
 	for range 20 {
 		sb.ensureBefore = time.Hour
-		r.Ensure()
+		c.Assert(r.Ensure(), tc.IsNil)
 		r.Wait()
 		chg.State().Lock()
 		s := chg.Status()
@@ -577,7 +577,7 @@ func (ts *taskRunnerSuite) TestExternalAbort(c *tc.C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	<-ch
 
 	st.Lock()
@@ -705,7 +705,7 @@ func (ts *taskRunnerSuite) TestStopHandlerJustFinishing(c *tc.C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	<-ch
 	r.Stop()
 
@@ -745,7 +745,7 @@ func (ts *taskRunnerSuite) TestStopKinds(c *tc.C) {
 	chg.AddTask(t2)
 	st.Unlock()
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	<-ch1
 	<-ch2
 	r.StopKinds("just-finish1")
@@ -781,7 +781,7 @@ func (ts *taskRunnerSuite) TestErrorsOnStopAreRetried(c *tc.C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	<-ch
 	r.Stop()
 
@@ -811,7 +811,7 @@ func (ts *taskRunnerSuite) TestStopAskForRetry(c *tc.C) {
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	<-ch
 	r.Stop()
 
@@ -838,7 +838,7 @@ func (ts *taskRunnerSuite) testTaskReturningWait(c *tc.C, waitedStatus, expected
 	chg.AddTask(t)
 	st.Unlock()
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	// wait for handler to finish
 	r.Wait()
 
@@ -851,7 +851,7 @@ func (ts *taskRunnerSuite) testTaskReturningWait(c *tc.C, waitedStatus, expected
 	st.Unlock()
 	defer st.Lock()
 	// does nothing
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 
 	// state is unchanged
 	st.Lock()
@@ -900,7 +900,7 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *tc.C) {
 	tock := time.Now()
 	restore := state.FakeTime(tock)
 	defer restore()
-	r.Ensure() // will run and be rescheduled in a minute
+	c.Assert(r.Ensure(), tc.IsNil) // will run and be rescheduled in a minute
 	select {
 	case <-ensureBeforeTick:
 	case <-time.After(2 * time.Second):
@@ -919,7 +919,7 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *tc.C) {
 	state.FakeTime(tock.Add(5 * time.Second))
 	sb.ensureBefore = time.Hour
 	st.Unlock()
-	r.Ensure() // too soon
+	c.Assert(r.Ensure(), tc.IsNil) // too soon
 	st.Lock()
 
 	c.Check(t.Status(), tc.Equals, state.DoingStatus)
@@ -930,7 +930,7 @@ func (ts *taskRunnerSuite) TestRetryAfterDuration(c *tc.C) {
 	state.FakeTime(schedule)
 	sb.ensureBefore = time.Hour
 	st.Unlock()
-	r.Ensure() // time to run again
+	c.Assert(r.Ensure(), tc.IsNil) // time to run again
 	select {
 	case <-ch:
 	case <-time.After(2 * time.Second):
@@ -980,7 +980,7 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *tc.C, setupBlocked func(r *s
 	chg.AddTask(t2)
 	st.Unlock()
 
-	r.Ensure() // will start only one, do1
+	c.Assert(r.Ensure(), tc.IsNil) // will start only one, do1
 
 	select {
 	case <-ch1:
@@ -991,7 +991,7 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *tc.C, setupBlocked func(r *s
 	c.Check(ensureBeforeTick, tc.HasLen, 0)
 	c.Check(ch2, tc.HasLen, 0)
 
-	r.Ensure() // won't yet start anything new
+	c.Assert(r.Ensure(), tc.IsNil) // won't yet start anything new
 
 	c.Check(ensureBeforeTick, tc.HasLen, 0)
 	c.Check(ch2, tc.HasLen, 0)
@@ -1011,7 +1011,7 @@ func (ts *taskRunnerSuite) testTaskSerialization(c *tc.C, setupBlocked func(r *s
 	}
 	c.Check(sb.ensureBefore, tc.Equals, time.Duration(0))
 
-	r.Ensure() // will start do2
+	c.Assert(r.Ensure(), tc.IsNil) // will start do2
 
 	select {
 	case <-ch2:
@@ -1083,9 +1083,9 @@ func (ts *taskRunnerSuite) TestPrematureChangeReady(c *tc.C) {
 	chg.AddTask(t2)
 	st.Unlock()
 
-	r.Ensure() // Error
+	c.Assert(r.Ensure(), tc.IsNil) // Error
 	r.Wait()
-	r.Ensure() // Block on undo
+	c.Assert(r.Ensure(), tc.IsNil) // Block on undo
 	<-ch
 
 	defer func() {
@@ -1262,19 +1262,19 @@ func (ts *taskRunnerSuite) TestCleanup(c *tc.C) {
 
 	c.Assert(called, tc.Equals, 0)
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	r.Wait()
 	c.Assert(chgIsClean(), tc.Equals, false)
 
 	c.Assert(called, tc.Equals, 1)
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	r.Wait()
 	c.Assert(chgIsClean(), tc.Equals, true)
 
 	c.Assert(called, tc.Equals, 2)
 
-	r.Ensure()
+	c.Assert(r.Ensure(), tc.IsNil)
 	r.Wait()
 	c.Assert(chgIsClean(), tc.Equals, true)
 

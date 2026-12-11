@@ -11,7 +11,7 @@ import (
 
 // RunTool forwards a tool invocation to the active hook context.
 func RunTool(name string, args []string, stdout, stderr io.Writer) int {
-	fail := func(err error) int { fmt.Fprintln(stderr, err); return 1 }
+	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, err); return 1 }
 	if !IsTool(name) {
 		return fail(fmt.Errorf("unsupported hook tool %q", name))
 	}
@@ -30,7 +30,7 @@ func RunTool(name string, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 	var response Response
 	err = client.Call("Hookd.Main", Request{ContextID: id, Dir: dir, CommandName: name, Args: args}, &response)
 	if err != nil {

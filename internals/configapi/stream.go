@@ -17,7 +17,7 @@ func (c *apiClient) Watch(ctx context.Context, notify func(string)) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	contentType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || contentType != "text/event-stream" {
 		return fmt.Errorf("config API did not return an SSE stream")

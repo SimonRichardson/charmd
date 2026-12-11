@@ -116,11 +116,11 @@ func (cmd *cmdNotices) Execute(args []string) error {
 	if cmd.Format == "text" {
 		if len(notices) == 0 {
 			if cmd.Timeout != 0 {
-				fmt.Fprintf(Stderr, "No matching notices after waiting %s.\n", cmd.Timeout)
+				_, err = fmt.Fprintf(Stderr, "No matching notices after waiting %s.\n", cmd.Timeout)
 			} else {
-				fmt.Fprintln(Stderr, "No matching notices.")
+				_, err = fmt.Fprintln(Stderr, "No matching notices.")
 			}
-			return nil
+			return err
 		}
 		return cmd.writeText(notices)
 	}
@@ -138,9 +138,9 @@ type noticesResult struct {
 // writeText prints the notices table.
 func (cmd *cmdNotices) writeText(notices []*client.Notice) error {
 	writer := tabWriter()
-	defer writer.Flush()
-
-	fmt.Fprintln(writer, "ID\tUser\tType\tKey\tFirst\tRepeated\tOccurrences")
+	if _, err := fmt.Fprintln(writer, "ID\tUser\tType\tKey\tFirst\tRepeated\tOccurrences"); err != nil {
+		return err
+	}
 
 	for _, notice := range notices {
 		key := notice.Key
@@ -152,7 +152,7 @@ func (cmd *cmdNotices) writeText(notices []*client.Notice) error {
 		if notice.UserID != nil {
 			userIDStr = strconv.FormatUint(uint64(*notice.UserID), 10)
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%d\n",
+		_, err := fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\t%d\n",
 			notice.ID,
 			userIDStr,
 			notice.Type,
@@ -160,6 +160,9 @@ func (cmd *cmdNotices) writeText(notices []*client.Notice) error {
 			cmd.fmtTime(notice.FirstOccurred),
 			cmd.fmtTime(notice.LastRepeated),
 			notice.Occurrences)
+		if err != nil {
+			return err
+		}
 	}
-	return nil
+	return writer.Flush()
 }

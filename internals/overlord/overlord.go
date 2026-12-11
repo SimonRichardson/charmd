@@ -229,7 +229,7 @@ func (o *Overlord) Stop() {
 		}
 		o.engine.Stop()
 		o.state.Lock()
-		o.state.Unlock()
+		o.state.Unlock() //nolint:staticcheck // Unlock checkpoints state after managers stop.
 	})
 }
 

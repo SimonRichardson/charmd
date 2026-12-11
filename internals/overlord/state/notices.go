@@ -353,7 +353,7 @@ func (f *NoticeFilter) matches(n *Notice) bool {
 	if f == nil {
 		return true
 	}
-	if f.UserID != nil && !(n.userID == nil || *f.UserID == *n.userID) {
+	if f.UserID != nil && n.userID != nil && *f.UserID != *n.userID {
 		return false
 	}
 	// Can't use strutil.ListContains as Types is []NoticeType, not []string

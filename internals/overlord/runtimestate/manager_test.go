@@ -43,7 +43,8 @@ func (*managerSuite) testInstallTask(c *tc.C, fail bool) {
 	NewManager(st, runner, runtimeFunc(func(ctx context.Context, hook charmRuntime.Hook) (charmRuntime.Result, error) {
 		calls++
 		gotHook = hook
-		fmt.Fprintln(hook.Stdout, "hook output")
+		_, err := fmt.Fprintln(hook.Stdout, "hook output")
+		c.Assert(err, tc.IsNil)
 		result := charmRuntime.Result{Status: &charmRuntime.Status{Status: "maintenance", Message: "installing"}}
 		if fail {
 			return result, errors.New("hook failed")

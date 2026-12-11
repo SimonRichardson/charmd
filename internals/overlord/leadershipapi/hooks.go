@@ -31,7 +31,7 @@ func (m *Manager) HookLeadership(ctx context.Context, task *state.Task) (bool, e
 	m.setCurrent(checksum, leader)
 	task.Set("hook-leader", leader)
 	var epoch int
-	task.Get("leadership-epoch", &epoch)
+	_ = task.Get("leadership-epoch", &epoch) // Legacy tasks default to epoch zero.
 	if name == "leader-elected" && (!leader || epoch != m.epoch(checksum)) {
 		return false, runtimestate.ErrSkipHook
 	}

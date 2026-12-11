@@ -72,7 +72,7 @@ func (*serverSuite) TestCloseDisconnectsIdleClients(c *tc.C) {
 	conn, err := net.Dial("unix", server.listener.Addr().String())
 	c.Assert(err, tc.IsNil)
 
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	server.Close()
 	server.Close()
 	c.Assert(conn.SetReadDeadline(time.Now().Add(time.Second)), tc.IsNil)

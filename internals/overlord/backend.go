@@ -25,17 +25,17 @@ func (b *fileBackend) Checkpoint(data []byte) error {
 		return err
 	}
 	name := f.Name()
-	defer os.Remove(name)
+	defer func() { _ = os.Remove(name) }()
 	if err := f.Chmod(0600); err != nil {
-		f.Close()
+		_ = f.Close() // Preserve the chmod error.
 		return err
 	}
 	if _, err = f.Write(data); err != nil {
-		f.Close()
+		_ = f.Close() // Preserve the write error.
 		return err
 	}
 	if err = f.Sync(); err != nil {
-		f.Close()
+		_ = f.Close() // Preserve the sync error.
 		return err
 	}
 	if err = f.Close(); err != nil {
@@ -46,7 +46,7 @@ func (b *fileBackend) Checkpoint(data []byte) error {
 	}
 	d, err := os.Open(dir)
 	if err == nil {
-		defer d.Close()
+		defer func() { _ = d.Close() }()
 		if err = d.Sync(); err != nil {
 			return err
 		}

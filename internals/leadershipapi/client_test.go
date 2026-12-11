@@ -31,7 +31,7 @@ func (*clientSuite) TestGetContract(c *tc.C) {
 		c.Check(r.URL.RawQuery, tc.Equals, "")
 		c.Check(r.Header.Get("Accept"), tc.Equals, "application/json")
 		w.WriteHeader(status)
-		fmt.Fprint(w, body)
+		_, _ = fmt.Fprint(w, body)
 	}))
 	defer server.Close()
 	client, err := New(config.Endpoint{URL: server.URL + "/base?ignored=yes"})

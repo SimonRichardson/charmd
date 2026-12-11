@@ -34,7 +34,7 @@ func (s *CharmdSuite) TestNotices(c *tc.C) {
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
 		c.Check(r.URL.Query(), tc.DeepEquals, url.Values{})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -96,7 +96,7 @@ func (s *CharmdSuite) TestNoticesFiltersUsers(c *tc.C) {
 			"keys":  {"a.b/c"},
 		})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -140,7 +140,7 @@ func (s *CharmdSuite) TestNoticesFiltersUID(c *tc.C) {
 			"keys":    {"a.b/c"},
 		})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -182,7 +182,7 @@ func (s *CharmdSuite) TestNoticesAfter(c *tc.C) {
 			"after": {"2023-08-04T01:02:03Z"}, // from "notices-last-okayed" in notices.json
 		})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -225,7 +225,7 @@ func (s *CharmdSuite) TestNoticesNoNotices(c *tc.C) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
 		c.Check(r.URL.Query(), tc.DeepEquals, url.Values{})
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": []}`)
@@ -249,7 +249,7 @@ func (s *CharmdSuite) TestNoticesTimeout(c *tc.C) {
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
 		c.Check(r.URL.Query(), tc.DeepEquals, url.Values{"timeout": {"1s"}})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -288,7 +288,7 @@ func (s *CharmdSuite) TestNoticesNoNoticesTimeout(c *tc.C) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
 		c.Check(r.URL.Query(), tc.DeepEquals, url.Values{"timeout": {"1s"}})
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": []}`)
@@ -311,7 +311,7 @@ func (s *CharmdSuite) TestNoticesJSON(c *tc.C) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
 		c.Check(r.URL.Query(), tc.DeepEquals, url.Values{})
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -353,7 +353,7 @@ func (s *CharmdSuite) TestNoticesYAML(c *tc.C) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
 		c.Check(r.URL.Query(), tc.DeepEquals, url.Values{})
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -404,7 +404,7 @@ func (s *CharmdSuite) TestNoNoticesJSON(c *tc.C) {
 	s.RedirectClientToTestServer(func(w http.ResponseWriter, r *http.Request) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
-		fmt.Fprint(w, `{"type": "sync", "status-code": 200, "result": []}`)
+		_, _ = fmt.Fprint(w, `{"type": "sync", "status-code": 200, "result": []}`)
 	})
 
 	rest, err := cli.ParserForTest().ParseArgs([]string{"notices", "--format", "json"})
@@ -419,7 +419,7 @@ func (s *CharmdSuite) TestNoNoticesYAML(c *tc.C) {
 	s.RedirectClientToTestServer(func(w http.ResponseWriter, r *http.Request) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices")
-		fmt.Fprint(w, `{"type": "sync", "status-code": 200, "result": []}`)
+		_, _ = fmt.Fprint(w, `{"type": "sync", "status-code": 200, "result": []}`)
 	})
 
 	rest, err := cli.ParserForTest().ParseArgs([]string{"notices", "--format", "yaml"})

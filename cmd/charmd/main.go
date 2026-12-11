@@ -15,7 +15,7 @@ func main() {
 		os.Exit(hookd.RunTool(name, os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if err := cli.Run(nil); err != nil {
-		fmt.Fprintf(cli.Stderr, "error: %v\n", err)
+		_, _ = fmt.Fprintf(cli.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
 }

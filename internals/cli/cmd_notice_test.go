@@ -29,7 +29,7 @@ func (s *CharmdSuite) TestNoticeID(c *tc.C) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices/123")
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": {
@@ -73,7 +73,7 @@ func (s *CharmdSuite) TestNoticeJSON(c *tc.C) {
 	s.RedirectClientToTestServer(func(w http.ResponseWriter, r *http.Request) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices/123")
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": {
@@ -108,7 +108,7 @@ func (s *CharmdSuite) TestNoticeYAML(c *tc.C) {
 	s.RedirectClientToTestServer(func(w http.ResponseWriter, r *http.Request) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices/123")
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": {
@@ -158,7 +158,7 @@ func (s *CharmdSuite) TestNoticeIDNotFound(c *tc.C) {
 		c.Check(r.Method, tc.Equals, "GET")
 		c.Check(r.URL.Path, tc.Equals, "/v1/notices/123")
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "error",
 			"status-code": 404,
 			"result": {
@@ -183,7 +183,7 @@ func (s *CharmdSuite) TestNoticeTypeKey(c *tc.C) {
 			"keys":  {"a.b/c"},
 		})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -226,7 +226,7 @@ func (s *CharmdSuite) TestNoticeTypeKeyUID(c *tc.C) {
 			"user-id": {"1001"},
 		})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": [{
@@ -268,7 +268,7 @@ func (s *CharmdSuite) TestNoticeTypeKeyNotFound(c *tc.C) {
 			"keys":  {"a.b/c"},
 		})
 
-		fmt.Fprint(w, `{
+		_, _ = fmt.Fprint(w, `{
 			"type": "sync",
 			"status-code": 200,
 			"result": []}`)

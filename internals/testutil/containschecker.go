@@ -80,8 +80,8 @@ func (c *containsChecker) Check(params []any, names []string) (result bool, erro
 			error = fmt.Sprint(v)
 		}
 	}()
-	var container any = params[0]
-	var elem any = params[1]
+	container := params[0]
+	elem := params[1]
 	if commonEquals(container, elem, &result, &error) {
 		return
 	}
@@ -121,8 +121,8 @@ var DeepContains tc.Checker = &deepContainsChecker{
 
 // Check evaluates the checker against the supplied values and returns a diagnostic on failure.
 func (c *deepContainsChecker) Check(params []any, names []string) (result bool, error string) {
-	var container any = params[0]
-	var elem any = params[1]
+	container := params[0]
+	elem := params[1]
 	if commonEquals(container, elem, &result, &error) {
 		return
 	}

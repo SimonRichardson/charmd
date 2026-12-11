@@ -511,7 +511,7 @@ func (r *TaskRunner) wait() {
 	for len(r.tombs) > 0 {
 		for _, t := range r.tombs {
 			r.mu.Unlock()
-			t.Wait()
+			_ = t.Wait() // Handler errors are already recorded on the task.
 			r.mu.Lock()
 			break
 		}
@@ -567,7 +567,7 @@ func (r *TaskRunner) StopKinds(kind ...string) {
 
 	for _, tb := range tombs {
 		r.mu.Unlock()
-		tb.Wait()
+		_ = tb.Wait() // Handler errors are already recorded on the task.
 		r.mu.Lock()
 	}
 }

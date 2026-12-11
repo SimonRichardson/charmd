@@ -149,9 +149,10 @@ func (*stopSuite) TestStopWaitsForActiveHook(c *tc.C) {
 			f.start(c)
 		}
 		blocking = true
-		if active == "config-changed" {
+		switch active {
+		case "config-changed":
 			f.queueConfig("in-flight")
-		} else if active == "update-status" {
+		case "update-status":
 			f.now = f.now.Add(updateStatusInterval)
 			c.Assert(f.manager.Ensure(), tc.IsNil)
 		}
@@ -196,8 +197,11 @@ func (*stopSuite) TestStopDuringPreparation(c *tc.C) {
 	f.manager.Leadership = func(_ context.Context, task *state.Task) (bool, error) {
 		f.st.Lock()
 		var name string
-		task.Get("hook-name", &name)
+		err := task.Get("hook-name", &name)
 		f.st.Unlock()
+		if err != nil {
+			return false, err
+		}
 		if name == "config-changed" {
 			_, err := f.manager.StopCharm(stopChecksum)
 			return true, err

@@ -24,7 +24,7 @@ func WatchFile(ctx context.Context, path string, changed func() error) error {
 		return fmt.Errorf("initialize inotify: %w", err)
 	}
 	file := os.NewFile(uintptr(fd), "file-inotify")
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	mask := uint32(unix.IN_CLOSE_WRITE | unix.IN_MOVED_TO | unix.IN_DELETE_SELF | unix.IN_MOVE_SELF)
 	if _, err := unix.InotifyAddWatch(fd, filepath.Dir(path), mask); err != nil {
 		return fmt.Errorf("watch parent directory: %w", err)
@@ -37,7 +37,7 @@ func WatchFile(ctx context.Context, path string, changed func() error) error {
 		defer close(watcherDone)
 		select {
 		case <-ctx.Done():
-			file.Close()
+			_ = file.Close()
 		case <-done:
 		}
 	}()

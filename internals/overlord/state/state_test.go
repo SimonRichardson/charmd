@@ -53,7 +53,7 @@ type mgrState2 struct {
 func (ss *stateSuite) TestLockUnlock(c *tc.C) {
 	st := state.New(nil)
 	st.Lock()
-	st.Unlock()
+	st.Unlock() //nolint:staticcheck // Exercise the lock/unlock contract itself.
 }
 
 func (ss *stateSuite) TestUnlocker(c *tc.C) {
@@ -63,7 +63,7 @@ func (ss *stateSuite) TestUnlocker(c *tc.C) {
 	defer st.Unlock()
 	relock := unlocker()
 	st.Lock()
-	st.Unlock()
+	st.Unlock() //nolint:staticcheck // Verify that the unlocker released the lock.
 	relock()
 }
 
@@ -304,7 +304,7 @@ func (ss *stateSuite) TestImplicitCheckpointRetry(c *tc.C) {
 	st.Lock()
 
 	// implicit checkpoint will retry
-	st.Unlock()
+	st.Unlock() //nolint:staticcheck // Unlock triggers the implicit checkpoint.
 
 	c.Check(retries, tc.Equals, 2)
 }
@@ -338,9 +338,9 @@ func (ss *stateSuite) TestImplicitCheckpointModifiedOnly(c *tc.C) {
 	b := &fakeStateBackend{}
 	st := state.New(b)
 	st.Lock()
-	st.Unlock()
+	st.Unlock() //nolint:staticcheck // Unlock performs the initial checkpoint.
 	st.Lock()
-	st.Unlock()
+	st.Unlock() //nolint:staticcheck // Verify an unmodified state does not checkpoint again.
 
 	c.Assert(b.checkpoints, tc.HasLen, 1)
 
@@ -804,26 +804,26 @@ func (ss *stateSuite) TestMethodEntrance(c *tc.C) {
 
 	// Reset modified flag.
 	st.Lock()
-	st.Unlock()
+	st.Unlock() //nolint:staticcheck // Unlock checkpoints state and resets the modified flag.
 
 	writes := []func(){
 		func() { st.Set("foo", 1) },
 		func() { st.NewChange("install", "...") },
 		func() { st.NewTask("download", "...") },
-		func() { st.UnmarshalJSON(nil) },
+		func() { _ = st.UnmarshalJSON(nil) },
 		func() { st.NewLane() },
 		func() { st.Warnf("hello") },
 	}
 
 	reads := []func(){
-		func() { st.Get("foo", nil) },
+		func() { _ = st.Get("foo", nil) },
 		func() { st.Cached("foo") },
 		func() { st.Cache("foo", 1) },
 		func() { st.Changes() },
 		func() { st.Change("foo") },
 		func() { st.Tasks() },
 		func() { st.Task("foo") },
-		func() { st.MarshalJSON() },
+		func() { _, _ = st.MarshalJSON() },
 		func() { st.Prune(time.Now(), time.Hour, time.Hour, 100, 100) },
 		func() { st.TaskCount() },
 	}
@@ -837,7 +837,7 @@ func (ss *stateSuite) TestMethodEntrance(c *tc.C) {
 
 	for i, f := range writes {
 		st.Lock()
-		st.Unlock()
+		st.Unlock() //nolint:staticcheck // Unlock checkpoints state and resets the modified flag.
 		c.Assert(st.Modified(), tc.Equals, false)
 
 		c.Logf("Testing write function #%d", i)

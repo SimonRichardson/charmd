@@ -102,7 +102,7 @@ func (s *Server) serve() {
 func (s *Server) serveConnection(conn net.Conn) {
 	defer s.workers.Done()
 	s.rpc.ServeConn(conn)
-	conn.Close()
+	_ = conn.Close()
 	s.mu.Lock()
 	delete(s.connections, conn)
 	s.mu.Unlock()
@@ -114,14 +114,14 @@ func (s *Server) Close() {
 	s.once.Do(func() {
 		// Stop the accept loop before waiting for workers: it is the only
 		// goroutine allowed to add workers or register new connections.
-		s.listener.Close()
+		_ = s.listener.Close()
 		<-s.accepted
 
 		// Close every accepted connection so an idle or abandoned hook-tool
 		// client cannot prevent shutdown. Handlers finish before Close returns.
 		s.mu.Lock()
 		for conn := range s.connections {
-			conn.Close()
+			_ = conn.Close()
 		}
 		s.mu.Unlock()
 

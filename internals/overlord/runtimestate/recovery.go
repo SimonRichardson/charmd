@@ -12,7 +12,7 @@ func (m *Manager) recoverLegacyTasks() {
 			continue
 		}
 		var name string
-		task.Get("hook-name", &name)
+		_ = task.Get("hook-name", &name) // Even malformed legacy tasks must be fenced from replay.
 		task.Set("hook-state", hookState{Step: hookPending, Invocation: invocation{Name: name}})
 	}
 }
@@ -35,7 +35,7 @@ func (m *Manager) blocked(task *state.Task, running []*state.Task) bool {
 		return true
 	}
 	var hook string
-	task.Get("hook-name", &hook)
+	_ = task.Get("hook-name", &hook) // Invalid metadata is diagnosed by the hook handler.
 	if stopping, err := Stopping(task); err == nil && stopping && hook != "stop" {
 		// Queued hooks must reach preparation to finish as skipped work. Pending
 		// uncertain hooks still fail in runHook; they are never replayed.

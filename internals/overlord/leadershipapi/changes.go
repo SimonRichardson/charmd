@@ -19,7 +19,7 @@ func (m *Manager) completed(task *state.Task, _, status state.Status) {
 	if name == "leader-elected" && task.Get("charm-sha256", &checksum) == nil {
 		var leader bool
 		var epoch int
-		task.Get("leadership-epoch", &epoch)
+		_ = task.Get("leadership-epoch", &epoch) // Legacy tasks default to epoch zero.
 		if task.Get("hook-leader", &leader) == nil && epoch == m.epoch(checksum) {
 			m.state.Set("leadership-accepted-"+checksum, leader)
 		}
@@ -34,8 +34,8 @@ func (m *Manager) blocked(task *state.Task, _ []*state.Task) bool {
 		return false
 	}
 	var name, checksum string
-	task.Get("hook-name", &name)
-	task.Get("charm-sha256", &checksum)
+	_ = task.Get("hook-name", &name) // Invalid metadata is diagnosed by the hook handler.
+	_ = task.Get("charm-sha256", &checksum)
 	if stopping, err := runtimestate.Stopping(task); err == nil && stopping && name != "stop" {
 		return false // Let queued ordinary/election work reach its skip journal.
 	}
@@ -43,7 +43,7 @@ func (m *Manager) blocked(task *state.Task, _ []*state.Task) bool {
 		return false
 	}
 	var leader bool
-	m.state.Get("leadership-current-"+checksum, &leader)
+	_ = m.state.Get("leadership-current-"+checksum, &leader) // Unknown authority defaults to false.
 	return leader && m.pending(checksum) != nil
 }
 
@@ -53,7 +53,7 @@ func (m *Manager) pending(checksum string) *state.Task {
 		var name, sha string
 		if task.Kind() == runtimestate.RunHookTask && task.Get("hook-name", &name) == nil && name == "leader-elected" && task.Get("charm-sha256", &sha) == nil && sha == checksum && task.Status() != state.DoneStatus {
 			var epoch int
-			task.Get("leadership-epoch", &epoch)
+			_ = task.Get("leadership-epoch", &epoch) // Legacy tasks default to epoch zero.
 			if epoch == m.epoch(checksum) {
 				return task
 			}
@@ -97,8 +97,9 @@ func (m *Manager) reconcile(checksum string, install *state.Task) error {
 		return nil
 	}
 	var leader, accepted bool
-	m.state.Get("leadership-current-"+checksum, &leader)
-	m.state.Get("leadership-accepted-"+checksum, &accepted)
+	// Unknown authority and acceptance default to false.
+	_ = m.state.Get("leadership-current-"+checksum, &leader)
+	_ = m.state.Get("leadership-accepted-"+checksum, &accepted)
 	if !leader {
 		m.state.Set("leadership-accepted-"+checksum, false)
 		return nil

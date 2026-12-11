@@ -113,6 +113,6 @@ func (cmd *cmdNotice) writeText(notice *client.Notice) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(Stdout, string(b)) // yaml.Marshal includes the trailing newline
-	return nil
+	_, err = Stdout.Write(b) // yaml.Marshal includes the trailing newline.
+	return err
 }

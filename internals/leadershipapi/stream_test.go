@@ -39,7 +39,7 @@ func (*streamSuite) TestWatchContract(c *tc.C) {
 		c.Check(r.URL.Path, tc.Equals, "/v1/events")
 		c.Check(r.Header.Get("Accept"), tc.Equals, "text/event-stream")
 		w.Header().Set("Content-Type", mediaType)
-		fmt.Fprintf(w, "data: {\"sha256\":%q}\n\n", checksum)
+		_, _ = fmt.Fprintf(w, "data: {\"sha256\":%q}\n\n", checksum)
 	}))
 	defer server.Close()
 	client, err := New(config.Endpoint{URL: server.URL})

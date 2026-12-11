@@ -138,7 +138,7 @@ fi
 	c.Assert(err, tc.IsNil)
 
 	_, err = unix.Write(fd, []byte("continue\n"))
-	unix.Close(fd)
+	c.Assert(unix.Close(fd), tc.IsNil)
 	c.Assert(err, tc.IsNil)
 
 	runner.Wait()

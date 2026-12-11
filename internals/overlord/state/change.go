@@ -911,7 +911,7 @@ func (c *Change) CheckTaskDependencies() error {
 		msg.WriteString("dependency cycle involving tasks [")
 		for i, id := range unsatisfiedTasks {
 			t := taskByID[id]
-			msg.WriteString(fmt.Sprintf("%v:%v", t.id, t.kind))
+			_, _ = fmt.Fprintf(&msg, "%v:%v", t.id, t.kind) // strings.Builder writes cannot fail.
 			if i < len(unsatisfiedTasks)-1 {
 				msg.WriteRune(' ')
 			}

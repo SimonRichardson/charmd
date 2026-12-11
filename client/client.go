@@ -384,7 +384,7 @@ func (rq *defaultRequester) Do(ctx context.Context, opts *RequestOptions) (*Requ
 		}, nil
 	}
 
-	defer httpResp.Body.Close()
+	defer func() { _ = httpResp.Body.Close() }()
 	var serverResp response
 	if err := decodeInto(httpResp.Body, &serverResp); err != nil {
 		return nil, err
@@ -505,25 +505,6 @@ func (rsp *response) err() error {
 	resultErr.StatusCode = rsp.StatusCode
 
 	return &resultErr
-}
-
-// parseError extracts a structured API error from an HTTP response.
-func parseError(r *http.Response) error {
-	var rsp response
-	if r.Header.Get("Content-Type") != "application/json" {
-		return fmt.Errorf("server error: %q", r.Status)
-	}
-
-	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(&rsp); err != nil {
-		return fmt.Errorf("cannot unmarshal error: %w", err)
-	}
-
-	err := rsp.err()
-	if err == nil {
-		return fmt.Errorf("server error: %q", r.Status)
-	}
-	return err
 }
 
 type defaultRequester struct {

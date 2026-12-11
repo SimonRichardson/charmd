@@ -449,16 +449,16 @@ func (cs *changeSuite) TestMethodEntrance(c *tc.C) {
 		func() { chg.SetStatus(state.DoStatus) },
 		func() { chg.AddTask(nil) },
 		func() { chg.AddAll(nil) },
-		func() { chg.UnmarshalJSON(nil) },
+		func() { _ = chg.UnmarshalJSON(nil) },
 	}
 
 	reads := []func(){
-		func() { chg.Get("a", nil) },
+		func() { _ = chg.Get("a", nil) },
 		func() { chg.Status() },
 		func() { chg.IsClean() },
 		func() { chg.Tasks() },
-		func() { chg.Err() },
-		func() { chg.MarshalJSON() },
+		func() { _ = chg.Err() },
+		func() { _, _ = chg.MarshalJSON() },
 		func() { chg.SpawnTime() },
 		func() { chg.ReadyTime() },
 	}
@@ -472,7 +472,7 @@ func (cs *changeSuite) TestMethodEntrance(c *tc.C) {
 
 	for i, f := range writes {
 		st.Lock()
-		st.Unlock() //lint:ignore SA2001 empty critical section
+		st.Unlock() //nolint:staticcheck // Unlock checkpoints state and resets the modified flag.
 		c.Assert(st.Modified(), tc.Equals, false)
 
 		c.Logf("Testing write function #%d", i)

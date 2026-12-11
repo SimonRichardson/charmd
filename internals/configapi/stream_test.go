@@ -44,7 +44,7 @@ func (*streamSuite) TestWatch(c *tc.C) {
 		c.Check(r.URL.Path, tc.Equals, "/v1/events")
 		c.Check(r.Header.Get("Accept"), tc.Equals, "text/event-stream")
 		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-		fmt.Fprintf(w, "event: config-changed\ndata: {\"sha256\":%q}\n\n", checksum)
+		_, _ = fmt.Fprintf(w, "event: config-changed\ndata: {\"sha256\":%q}\n\n", checksum)
 	}))
 	defer server.Close()
 	client, err := New(config.Endpoint{URL: server.URL})
@@ -60,7 +60,7 @@ func (*streamSuite) TestWatch(c *tc.C) {
 func (*streamSuite) TestWatchCancellation(c *tc.C) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, "data: {\"sha256\":%q}\n\n", strings.Repeat("a", 64))
+		_, _ = fmt.Fprintf(w, "data: {\"sha256\":%q}\n\n", strings.Repeat("a", 64))
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 	}))
@@ -86,7 +86,7 @@ func (*streamSuite) TestWatchRejectsNonStream(c *tc.C) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(code)
-			fmt.Fprint(w, "{}")
+			_, _ = fmt.Fprint(w, "{}")
 		}))
 		client, err := New(config.Endpoint{URL: server.URL})
 		c.Assert(err, tc.IsNil)

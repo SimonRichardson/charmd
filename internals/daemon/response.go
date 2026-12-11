@@ -50,11 +50,8 @@ func AsyncResponse(change string) Response {
 
 type errorResponder func(string, ...any) Response
 
-// ServeHTTP satisfies Response for the error factory; call constructs the actual response.
+// ServeHTTP satisfies Response for the error factory.
 func (e errorResponder) ServeHTTP(http.ResponseWriter, *http.Request) {}
-
-// call formats an error through the response factory.
-func (e errorResponder) call(format string, args ...any) Response { return e(format, args...) }
 
 // makeErrorResponder creates a response factory for one HTTP error status.
 func makeErrorResponder(status int) errorResponder {

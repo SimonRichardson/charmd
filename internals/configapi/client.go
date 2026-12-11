@@ -66,7 +66,7 @@ func (c *apiClient) request(ctx context.Context, accept string, parts ...string)
 		return nil, err
 	}
 	if response.StatusCode != http.StatusOK {
-		response.Body.Close()
+		_ = response.Body.Close()
 		return nil, fmt.Errorf("config API: unexpected HTTP status %s", response.Status)
 	}
 	return response, nil
@@ -83,7 +83,7 @@ func (c *apiClient) Get(ctx context.Context, checksum string) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	const limit = 4 * 1024 * 1024
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {

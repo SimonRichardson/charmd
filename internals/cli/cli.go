@@ -23,6 +23,7 @@ import (
 	"github.com/SimonRichardson/charmd/internals/configapi"
 	"github.com/SimonRichardson/charmd/internals/daemon"
 	"github.com/SimonRichardson/charmd/internals/leadershipapi"
+	"github.com/SimonRichardson/charmd/internals/logger"
 	"github.com/SimonRichardson/charmd/internals/overlord"
 	"github.com/SimonRichardson/charmd/internals/timeutil"
 )
@@ -110,12 +111,16 @@ func runDaemon(paths runtimePathSet) error {
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
-	defer os.Remove(paths.socket)
+	defer func() { _ = listener.Close() }()
+	defer func() { _ = os.Remove(paths.socket) }()
 	d := daemon.New(o)
 	server := &http.Server{Handler: d.Handler(), ConnContext: daemon.PeerContext}
-	defer server.Close()
-	go server.Serve(listener)
+	defer func() { _ = server.Close() }()
+	go func() {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Noticef("HTTP server: %v", err)
+		}
+	}()
 	d.Start()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -172,8 +177,7 @@ func (m timeMixin) fmtTime(t time.Time) string {
 }
 
 type formatMixin struct {
-	//lint:ignore SA5008 "choice" tag is intentionally duplicated
-	Format string `long:"format" default:"text" choice:"text" choice:"json" choice:"yaml"`
+	Format string `long:"format" default:"text" choice:"text" choice:"json" choice:"yaml"` //nolint:staticcheck // go-flags requires repeated choice tags.
 }
 
 var formatArgsHelp = map[string]string{"--format": "Output format"}

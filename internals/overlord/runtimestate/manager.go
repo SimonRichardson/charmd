@@ -75,7 +75,7 @@ func HookTask(st *state.State, previous *state.Task, name string) *state.Task {
 	if name == "install" {
 		installID = task.ID()
 	} else if previous.Get("hook-install-task", &installID) != nil {
-		previous.Get("install-task", &installID)
+		_ = previous.Get("install-task", &installID) // Legacy predecessors may lack installation identity.
 	}
 	if installID != "" {
 		task.Set("hook-install-task", installID)

@@ -17,7 +17,7 @@ import (
 func (*CharmdSuite) TestTasksDisplaysHookFailure(c *tc.C) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"type":"sync","status-code":200,"result":{"id":"2","status":"Error","err":"hook failed","tasks":[{"status":"Done","summary":"Fetch charm configuration"},{"status":"Error","summary":"Run charm config-changed hook","log":["Traceback: invalid application flag"]}]}}`)
+		_, _ = fmt.Fprint(w, `{"type":"sync","status-code":200,"result":{"id":"2","status":"Error","err":"hook failed","tasks":[{"status":"Done","summary":"Fetch charm configuration"},{"status":"Error","summary":"Run charm config-changed hook","log":["Traceback: invalid application flag"]}]}}`)
 	}))
 	defer server.Close()
 	api, err := client.New(&client.Config{BaseURL: server.URL})

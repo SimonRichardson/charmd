@@ -26,7 +26,7 @@ func (*clientSuite) TestGet(c *tc.C) {
 		c.Check(r.URL.Path, tc.Equals, "/base/v1/charms/"+checksum+"/config")
 		c.Check(r.URL.RawQuery, tc.Equals, "")
 		c.Check(r.Header.Get("Accept"), tc.Equals, "application/json")
-		fmt.Fprint(w, `{"greeting":"hello","count":2}`)
+		_, _ = fmt.Fprint(w, `{"greeting":"hello","count":2}`)
 	}))
 	defer server.Close()
 	client, err := New(config.Endpoint{URL: server.URL + "/base?discard=true"})
@@ -53,7 +53,7 @@ func (*clientSuite) TestInvalidEndpoint(c *tc.C) {
 // TestGetFailures checks malformed snapshots, statuses, identities, and cancellation.
 func (*clientSuite) TestGetFailures(c *tc.C) {
 	for _, body := range []string{"null", "[]", "invalid", "{} {}", strings.Repeat(" ", 4*1024*1024+1)} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = fmt.Fprint(w, body) }))
 		client, err := New(config.Endpoint{URL: server.URL})
 		c.Assert(err, tc.IsNil)
 

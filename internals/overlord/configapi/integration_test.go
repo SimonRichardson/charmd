@@ -33,7 +33,7 @@ func (*integrationSuite) TestSSEToHook(c *tc.C) {
 		switch r.URL.Path {
 		case "/v1/events":
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "event: config-changed\ndata: {\"sha256\":%q}\n\n", checksum)
+			_, _ = fmt.Fprintf(w, "event: config-changed\ndata: {\"sha256\":%q}\n\n", checksum)
 			w.(http.Flusher).Flush()
 			select {
 			case connected <- struct{}{}:
@@ -42,7 +42,7 @@ func (*integrationSuite) TestSSEToHook(c *tc.C) {
 			for {
 				select {
 				case <-events:
-					fmt.Fprintf(w, "event: config-changed\ndata: {\"sha256\":%q}\n\n", checksum)
+					_, _ = fmt.Fprintf(w, "event: config-changed\ndata: {\"sha256\":%q}\n\n", checksum)
 					w.(http.Flusher).Flush()
 				case <-r.Context().Done():
 					return
@@ -50,7 +50,7 @@ func (*integrationSuite) TestSSEToHook(c *tc.C) {
 			}
 		case "/v1/charms/" + checksum + "/config":
 			values, _ := snapshots.Get(r.Context(), checksum)
-			json.NewEncoder(w).Encode(values)
+			_ = json.NewEncoder(w).Encode(values)
 		default:
 			http.NotFound(w, r)
 		}
